@@ -173,6 +173,13 @@ The default is
 How many full backups of each database
 .B expire
 keeps, with their differential ones.
+.TP
+\fB\-E, \-\-repo\-expire\-auto\fR
+After each successful
+.BR backup ,
+expire the old backups of its database.
+It needs
+.BR \-\-repo\-retention\-full .
 .SH ENVIRONMENT
 Each global flag from
 .B \-\-log\-level

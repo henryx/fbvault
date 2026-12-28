@@ -75,7 +75,7 @@ func parseFile(content, stanzaName string) (map[string]string, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if err := collect(values, repo, path+".repo", map[string]string{"type": repoType, "path": repoPath, "retention-full": retentionFull}); err != nil {
+	if err := collect(values, repo, path+".repo", map[string]string{"type": repoType, "path": repoPath, "retention-full": retentionFull, "expire-auto": expireAuto}); err != nil {
 		return nil, err
 	}
 	return values, nil
@@ -117,6 +117,13 @@ func collect(values map[string]string, table map[string]any, path string, known 
 				return fmt.Errorf("%s%s: must be a number", in, name)
 			}
 			value = strconv.FormatInt(n, 10)
+		}
+		if s.boolean {
+			var b bool
+			if b, ok = table[name].(bool); !ok {
+				return fmt.Errorf("%s%s: must be true or false, without quotes", in, name)
+			}
+			value = strconv.FormatBool(b)
 		}
 		if !ok {
 			return fmt.Errorf("%s%s: must be a string", in, name)

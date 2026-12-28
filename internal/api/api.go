@@ -94,7 +94,7 @@ func globalFlags(parsed *kong.Context) map[string]string {
 	flags := make(map[string]string)
 	for _, path := range parsed.Path {
 		if path.Flag != nil && slices.Contains(parsed.Model.Flags, path.Flag) {
-			flags[path.Flag.Name] = path.Flag.Target.String()
+			flags[path.Flag.Name] = fmt.Sprint(path.Flag.Target.Interface())
 		}
 	}
 	return flags

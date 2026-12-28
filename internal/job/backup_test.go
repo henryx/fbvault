@@ -104,3 +104,20 @@ func TestBackupWithoutStanza(t *testing.T) {
 	err := Backup(t.Context(), slog.New(slog.DiscardHandler), testConfig(t), fakeServer{}, "Sales", repo.Full)
 	assert.ErrorContains(t, err, "stanza-create")
 }
+
+func TestBackupExpireAuto(t *testing.T) {
+	cfg := backupConfig(t)
+	logger := slog.New(slog.DiscardHandler)
+	_, _, full2 := addBackups(t, cfg, "Sales", "Other")
+	cfg.ExpireAuto = true
+	server := fakeServer{backup: fakeBackup(guid1)}
+	require.ErrorIs(t, Backup(t.Context(), logger, cfg, server, "Sales", repo.Full), config.ErrMissing)
+	assert.Len(t, listed(t, cfg, "Sales"), 3)
+
+	cfg.RetentionFull = 2
+	require.NoError(t, Backup(t.Context(), logger, cfg, server, "Sales", repo.Full))
+	left := listed(t, cfg, "Sales")
+	require.Len(t, left, 2)
+	assert.Equal(t, full2, left[0])
+	assert.Len(t, listed(t, cfg, "Other"), 3)
+}

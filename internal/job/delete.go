@@ -50,7 +50,11 @@ func Expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 		return err
 	}
 	defer func() { err = errors.Join(err, held.Release()) }()
+	return expire(ctx, logger, cfg, repository, database)
+}
 
+// expire is Expire for a caller that has the lock of the stanza.
+func expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, database string) error {
 	expired, err := ListExpired(cfg, database)
 	if err != nil {
 		return err

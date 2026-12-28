@@ -54,6 +54,7 @@ type settings struct {
 	RepoType          string `short:"T" placeholder:"TYPE" help:"Where the repository is: only local, a folder (default: ${repo_type_default})."`
 	RepoPath          string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default})."`
 	RepoRetentionFull string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps, with their differential ones (default: all)."`
+	RepoExpireAuto    bool   `short:"E" help:"After each backup, expire the old ones of its database."`
 }
 
 type backupCmd struct {

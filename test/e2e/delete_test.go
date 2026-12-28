@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -80,5 +81,57 @@ func TestDeleteAndExpire(t *testing.T) {
 		run(0, "delete", "--db", "DeleteB", "--set", backups(t, folderB)[0])
 		assert.Empty(t, backups(t, folderB))
 		assert.Contains(t, run(0, "backup", "--db", "DeleteB").stderr, "level=WARN")
+	})
+}
+
+func TestExpireAuto(t *testing.T) {
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		repo := t.TempDir()
+		env := settings(fb, "auto01", repo)
+		createDatabase(t, fb, "AutoA")
+		createDatabase(t, fb, "AutoB")
+		folderA := filepath.Join(repo, "backup", "auto01", "AutoA")
+		folderB := filepath.Join(repo, "backup", "auto01", "AutoB")
+		run := func(code int, args ...string) result {
+			t.Helper()
+			r := fbvaultEnv(t, env, args...)
+			require.Equal(t, code, r.code, r.stderr)
+			return r
+		}
+		run(0, "stanza-create")
+		for range 2 {
+			run(0, "-F", "1", "backup", "--db", "AutoA", "--type", "full")
+			run(0, "-F", "1", "backup", "--db", "AutoB", "--type", "full")
+		}
+		ids := backups(t, folderA)
+		require.Len(t, ids, 2, "the retention alone deletes nothing")
+
+		run(2, "-E", "backup", "--db", "AutoA")
+		run(1, "-E", "-F", "1", "backup", "--db", "NoSuchDatabase", "--type", "full")
+		assert.Equal(t, ids, backups(t, folderA), "a failed backup deletes nothing")
+
+		run(0, "-E", "-F", "1", "backup", "--db", "AutoA", "--type", "full")
+		left := backups(t, folderA)
+		require.Len(t, left, 1)
+		assert.NotContains(t, ids, left[0])
+		assert.Len(t, backups(t, folderB), 2, "another database")
+
+		// An old backup that can't be deleted: the new one is stored all the
+		// same, and so are the next ones. Nothing else expires until then.
+		stuck := filepath.Join(folderB, backups(t, folderB)[0])
+		require.NoError(t, os.Chmod(stuck, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(filepath.Join(folderB, ".deleted"), 0o700) })
+		for i := range 2 {
+			r := run(1, "-E", "-F", "2", "backup", "--db", "AutoB", "--type", "full")
+			stored := table(run(0, "list", "--db", "AutoB").stdout)
+			require.Len(t, stored, 3+i, "the header and the backups")
+			newest := stored[len(stored)-1][1]
+			assert.Contains(t, r.stderr, newest+" is stored")
+			job := table(run(0, "status").stdout)[1]
+			assert.Equal(t, []string{"completed", newest}, []string{job[3], job[5]})
+		}
+		require.NoError(t, os.Chmod(filepath.Join(folderB, ".deleted"), 0o700))
+		run(0, "-E", "-F", "1", "backup", "--db", "AutoB", "--type", "full")
+		assert.Len(t, backups(t, folderB), 1)
 	})
 }

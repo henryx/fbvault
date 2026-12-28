@@ -31,7 +31,8 @@ type Config struct {
 	LockPath       string // empty: in the repository
 	RepoType       string
 	RepoPath       string
-	RetentionFull  int // how many full backups of a database to keep; 0: all
+	RetentionFull  int  // how many full backups of a database to keep; 0: all
+	ExpireAuto     bool // expire the old backups after each backup
 }
 
 // LogValue returns the settings to log, without the password.
@@ -46,6 +47,7 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("repo-type", c.RepoType),
 		slog.String("repo-path", c.RepoPath),
 		slog.Int("repo-retention-full", c.RetentionFull),
+		slog.Bool("repo-expire-auto", c.ExpireAuto),
 	)
 }
 
@@ -114,6 +116,7 @@ type setting struct {
 	fallback string // the default
 	required bool
 	number   bool               // a number in the file, rather than a string
+	boolean  bool               // true or false in the file, without quotes
 	check    func(string) error // nil: any value but an empty one
 }
 
@@ -129,6 +132,7 @@ const (
 	repoType       = "repo-type"
 	repoPath       = "repo-path"
 	retentionFull  = "repo-retention-full"
+	expireAuto     = "repo-expire-auto"
 )
 
 // settings returns the settings, in the order of the README.
@@ -145,6 +149,7 @@ func settings() []setting {
 		{name: repoType, fallback: "local", check: oneOf("local")},
 		{name: repoPath, fallback: "/var/lib/fbvault"},
 		{name: retentionFull, number: true, check: func(s string) error { _, err := parseCount(s); return err }},
+		{name: expireAuto, fallback: "false", boolean: true, check: oneOf("true", "false")},
 	}
 }
 
@@ -278,6 +283,7 @@ func build(values map[string]string) (*Config, error) {
 		LockPath:       values[lockPath],
 		RepoType:       values[repoType],
 		RepoPath:       values[repoPath],
+		ExpireAuto:     values[expireAuto] == "true",
 	}
 	if c.SpoolLocalPath == "" {
 		c.SpoolLocalPath = c.SpoolPath

@@ -138,8 +138,10 @@ func readBackups(folder string) ([]Backup, error) {
 func (r *Repo) Add(ctx context.Context, stanza string, b Backup, compressType string, src io.Reader) (_ Backup, err error) {
 	folder := r.databaseFolder(stanza, b.Database)
 	temporary := filepath.Join(folder, newBackup)
-	if err := cleanFolder(folder); err != nil {
-		return Backup{}, err
+	// Only this one: an old backup that can't be deleted must not prevent new
+	// ones.
+	if err := os.RemoveAll(temporary); err != nil {
+		return Backup{}, fmt.Errorf("delete an incomplete backup: %w", err)
 	}
 	if err := os.MkdirAll(temporary, 0o750); err != nil {
 		return Backup{}, fmt.Errorf("store the backup: %w", err)

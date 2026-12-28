@@ -83,6 +83,21 @@ func TestSettingPrecedence(t *testing.T) {
 	}
 }
 
+// Unlike the other settings, the flag needs no value.
+func TestExpireAutoPrecedence(t *testing.T) {
+	const name = "repo-expire-auto"
+	config := writeConfig(t, strings.Replace(validConfig, "retention-full = 7", "retention-full = 7\nexpire-auto = true", 1))
+	args := []string{"-C", config, "-N", "fb01", "backup", "--db", "Sales"}
+	env := []string{"FBVAULT_REPO_EXPIRE_AUTO=false"}
+
+	logged(t, fbvault(t, "-C", writeConfig(t, validConfig), "-N", "fb01", "backup", "--db", "Sales"), name, "false")
+	logged(t, fbvault(t, args...), name, "true")
+	logged(t, fbvaultEnv(t, env, args...), name, "false")
+	logged(t, fbvaultEnv(t, env, append([]string{"--" + name}, args...)...), name, "true")
+	logged(t, fbvaultEnv(t, env, append([]string{"-E"}, args...)...), name, "true")
+	logged(t, fbvault(t, append([]string{"--" + name + "=false"}, args...)...), name, "false")
+}
+
 func TestStanzaPrecedence(t *testing.T) {
 	config := writeConfig(t, validConfig)
 	args := []string{"-C", config, "backup", "--db", "Sales"}
@@ -143,6 +158,8 @@ func TestWrongConfiguration(t *testing.T) {
 		{name: "wrong value in the file", config: stanza + "compress-type = \"rar\"\n", args: []string{"-N", "fb01"}, want: []string{"compress-type", "rar"}},
 		{name: "wrong value in a variable", config: stanza, env: []string{"FBVAULT_COMPRESS_TYPE=rar"}, args: []string{"-N", "fb01"}, want: []string{"FBVAULT_COMPRESS_TYPE", "rar"}},
 		{name: "no backup to keep", config: stanza, args: []string{"-N", "fb01", "-F", "0"}, want: []string{"--repo-retention-full"}},
+		{name: "expire-auto isn't a boolean", config: stanza + "[stanza.fb01.repo]\nexpire-auto = \"true\"\n", args: []string{"-N", "fb01"}, want: []string{"expire-auto", "true or false"}},
+		{name: "expire-auto without retention", config: stanza, args: []string{"-N", "fb01", "-E"}, want: []string{"repo-retention-full", "repo-expire-auto"}},
 		{name: "retention isn't a number", config: stanza + "[stanza.fb01.repo]\nretention-full = \"4\"\n", args: []string{"-N", "fb01"}, want: []string{"retention-full", "number"}},
 		{name: "wrong type", config: "[stanza.fb01]\nsql-password = [\"s3cret\"]\n", args: []string{"-N", "fb01"}, want: []string{"sql-password"}},
 		{name: "wrong stanza name", config: stanza, args: []string{"-N", "../fb01"}, want: []string{"--stanza"}},

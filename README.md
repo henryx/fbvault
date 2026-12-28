@@ -166,6 +166,7 @@ A stanza doesn't have to be in the file, if flags and variables give all the set
 | `repo-type` | `-T` | `type` in `[stanza.NAME.repo]` | where the repository is; only `local`, a folder | `local` |
 | `repo-path` | `-R` | `path` in `[stanza.NAME.repo]` | the repository folder; stanzas can share it | `/var/lib/fbvault` |
 | `repo-retention-full` | `-F` | `retention-full` in `[stanza.NAME.repo]` | how many full backups of each database to keep, with their differential ones (see [Expire](#expire)): a number, 1 or more | keep all |
+| `repo-expire-auto` | `-E` | `expire-auto` in `[stanza.NAME.repo]` | whether each `backup` then [expires](#expire) the old backups of its database: `true` or `false` | `false` |
 
 Give `sql-password` as an environment variable, or in a configuration file that only the user running FBVault can read: other users of the host can see the flags of a running command.
 
@@ -340,7 +341,20 @@ $ fbvault --stanza fb01 --repo-retention-full 4 expire
 
 For each database, `expire` keeps the newest full backups, as many as `repo-retention-full` says, and the differential ones based on them. It deletes the others. With one full backup a week and `repo-retention-full = 4`, for example, there are always at least three weeks to go back to. A database that is no longer backed up keeps its last backups.
 
-Only this command deletes old backups: run it after `backup`, for example from the same scheduled job. Without `repo-retention-full` it deletes nothing and ends with exit code `2`.
+Without `repo-retention-full`, `expire` deletes nothing and ends with exit code `2`.
+
+By default `backup` doesn't delete old backups: run `expire` after it, for example from the same scheduled job. Or have each `backup` do it, with the setting `repo-expire-auto`:
+
+```toml
+[stanza.fb01.repo]
+retention-full = 4
+expire-auto = true
+```
+
+- After a successful `backup`, the old backups of the same database expire, as with `expire --db`. Those of other databases stay. If the backup fails or is cancelled, nothing is deleted.
+- If the backup succeeds but an old one can't be deleted, the command ends with exit code `1`, and the error says that the new backup is stored. [`status`](#status) shows the backup as `completed`.
+- With `repo-expire-auto` but without `repo-retention-full`, `backup` ends with exit code `2` before it starts.
+- On the command line, `--repo-expire-auto` turns it on for one backup, and `--repo-expire-auto=false` turns it off.
 
 Like `delete`, it works only on the repository.
 

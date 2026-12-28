@@ -72,6 +72,7 @@ func TestHelp(t *testing.T) {
 		"-D, --sql-dsn", "-W, --sql-password", "-P, --spool-path",
 		"-L, --spool-local-path", "-Z, --compress-type", "-X, --lock-path",
 		"-T, --repo-type", "-R, --repo-path", "-F, --repo-retention-full",
+		"-E, --repo-expire-auto",
 	}
 	backup := []string{"-d, --db", "-t, --type"}
 	restore := []string{"-d, --db", "-s, --set", "-t, --target", "-f, --list-files"}

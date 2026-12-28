@@ -59,9 +59,9 @@ func TestGlobalFlags(t *testing.T) {
 	var c cli
 	parser, err := newParser(&c, io.Discard, io.Discard, func(int) {})
 	require.NoError(t, err)
-	parsed, err := parser.Parse([]string{"-R", "/srv/backup", "backup", "-N", "fb01", "--db", "Sales"})
+	parsed, err := parser.Parse([]string{"-R", "/srv/backup", "backup", "-N", "fb01", "--db", "Sales", "-E"})
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"repo-path": "/srv/backup", "stanza": "fb01"}, globalFlags(parsed))
+	assert.Equal(t, map[string]string{"repo-path": "/srv/backup", "stanza": "fb01", "repo-expire-auto": "true"}, globalFlags(parsed))
 	assert.Equal(t, "diff", c.Backup.Type)
 }
 

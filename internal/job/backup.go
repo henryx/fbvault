@@ -17,8 +17,12 @@ import (
 
 // Backup backs up a database, an alias or a path on the server, and stores the
 // backup in the repository. backupType is repo.Full or repo.Diff; without a
-// full backup, a differential one becomes full.
+// full backup, a differential one becomes full. With the setting
+// repo-expire-auto, the old backups of the database then expire.
 func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server Server, database, backupType string) (err error) {
+	if cfg.ExpireAuto && cfg.RetentionFull == 0 {
+		return fmt.Errorf("%w: repo-retention-full, which repo-expire-auto needs", config.ErrMissing)
+	}
 	repository := repo.New(cfg.RepoPath)
 	held, err := lockStanza(cfg, repository)
 	if err != nil {
@@ -29,35 +33,47 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 	if err := requireStanza(cfg, repository); err != nil {
 		return err
 	}
-	return track(ctx, logger, cfg, repository, "backup", database, func(ctx context.Context, t *tracker) error {
-		return backup(ctx, t, cfg, repository, server, database, backupType)
+	var id string
+	err = track(ctx, logger, cfg, repository, "backup", database, func(ctx context.Context, t *tracker) error {
+		id, err = backup(ctx, t, cfg, repository, server, database, backupType)
+		return err
 	})
+	if err != nil || !cfg.ExpireAuto {
+		return err
+	}
+	// The job has ended, so status shows the backup as completed whatever
+	// happens here; the stanza is still locked.
+	if err := expire(ctx, logger, cfg, repository, database); err != nil {
+		return fmt.Errorf("the backup %s is stored, but the old ones did not expire: %w", id, err)
+	}
+	return nil
 }
 
-func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, server Server, database, backupType string) (err error) {
+// backup makes a backup and returns its ID.
+func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, server Server, database, backupType string) (id string, err error) {
 	logger := t.logger
 	backups, err := repository.Backups(cfg.Stanza, database)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if backupType == repo.Diff && !slices.ContainsFunc(backups, isFull) {
 		logger.Warn("no full backup in the repository: making one instead of a differential one", "database", database)
 		backupType = repo.Full
 	}
 	if err := t.step("connecting to the server"); err != nil {
-		return err
+		return "", err
 	}
 	version, err := server.Version(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	shared := newSpool(cfg)
 	if err := shared.clean(logger); err != nil {
-		return err
+		return "", err
 	}
 	start, err := startTime(ctx, backups)
 	if err != nil {
-		return err
+		return "", err
 	}
 	b := repo.Backup{Type: backupType, Database: database, Server: version, Start: start}
 
@@ -69,21 +85,21 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 		level = 1
 	}
 	if err := t.step("the server is making the backup"); err != nil {
-		return err
+		return "", err
 	}
 	if err := server.Backup(ctx, database, shared.serverPath(name), level); err != nil {
-		return err
+		return "", err
 	}
 	if err := t.step("storing the backup in the repository"); err != nil {
-		return err
+		return "", err
 	}
 	b, err = store(ctx, cfg, repository, b, backups, shared.localPath(name))
 	if err != nil {
-		return err
+		return "", err
 	}
 	logger.Info("backup completed", "database", database, "id", b.ID, "type", b.Type, "size", b.Size, "stored-size", b.StoredSize)
 	t.job.SetBackup(b.ID)
-	return t.step(b.ID)
+	return b.ID, t.step(b.ID)
 }
 
 // store stores the file that the server made for the backup b. backups are
