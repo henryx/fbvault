@@ -53,6 +53,19 @@ func (s spool) remove(name string) error {
 	return nil
 }
 
+// readError returns the error of reading what, a file that the server wrote. The
+// server creates its files for its own user and group, so if permission is
+// denied the error says how to give it.
+func (s spool) readError(what string, err error) error {
+	err = fmt.Errorf("read %s in the spool folder (spool-local-path): %w", what, err)
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	uid := os.Getuid()
+	return fmt.Errorf("%w: give the user that runs fbvault access to the files created there: setfacl -m u:%d:rwx -m d:u:%d:rwx '%s'",
+		err, uid, uid, s.local)
+}
+
 // check checks that the server and FBVault can read and write each other's
 // files, and that FBVault can delete them. It does what a restore does: FBVault
 // writes a backup, of one page, and the server restores it. This needs no
@@ -72,7 +85,7 @@ func (s spool) check(ctx context.Context, server Server) (err error) {
 	}
 	data, err := os.ReadFile(s.localPath(database))
 	if err != nil {
-		return fmt.Errorf("read a file of the server in the spool folder (spool-local-path): %w", err)
+		return s.readError("a file of the server", err)
 	}
 	if !bytes.HasSuffix(data, []byte(token)) {
 		return errors.New("the server wrote a wrong file to the spool folder")

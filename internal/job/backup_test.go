@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -83,6 +84,20 @@ func TestBackup(t *testing.T) {
 		return os.WriteFile(file, []byte("something else"), 0o600)
 	}), "nbackup")
 	assert.Len(t, stored(t, cfg), 3)
+}
+
+func TestBackupUnreadable(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	cfg := backupConfig(t)
+	err := Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, fakeServer{backup: func(file string, _ int) error {
+		return os.WriteFile(file, nil, 0)
+	}}, "Sales", repo.Full)
+	require.ErrorIs(t, err, fs.ErrPermission)
+	require.ErrorContains(t, err, "setfacl")
+	require.ErrorContains(t, err, cfg.SpoolLocalPath)
+	assert.Empty(t, stored(t, cfg))
 }
 
 func TestBackupCleansSpool(t *testing.T) {

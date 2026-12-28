@@ -93,7 +93,7 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	if err := t.step("storing the backup in the repository"); err != nil {
 		return "", err
 	}
-	b, err = store(ctx, cfg, repository, b, backups, shared.localPath(name))
+	b, err = store(ctx, cfg, repository, b, backups, shared, name)
 	if err != nil {
 		return "", err
 	}
@@ -102,12 +102,12 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	return b.ID, t.step(b.ID)
 }
 
-// store stores the file that the server made for the backup b. backups are
-// those the repository has.
-func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b repo.Backup, backups []repo.Backup, path string) (_ repo.Backup, err error) {
-	file, err := os.Open(path) //nolint:gosec // in the spool folder
+// store stores the file name of the spool folder, which the server made for the
+// backup b. backups are those the repository has.
+func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b repo.Backup, backups []repo.Backup, shared spool, name string) (_ repo.Backup, err error) {
+	file, err := os.Open(shared.localPath(name)) //nolint:gosec // in the spool folder
 	if err != nil {
-		return b, fmt.Errorf("read the backup in the spool folder (spool-local-path): %w", err)
+		return b, shared.readError("the backup", err)
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	header, err := firebird.ReadBackupHeader(file)

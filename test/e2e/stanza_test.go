@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -80,6 +81,35 @@ func TestStanzaCreate(t *testing.T) {
 				cleanSpool(t, fb, "create03")
 			})
 		}
+	})
+}
+
+// Firebird creates its files with the mode 0660: without a default ACL, a user
+// other than its own can't read them.
+func TestStanzaCreateWithoutACL(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		spool, err := os.MkdirTemp(fb.SpoolLocalPath, "no-acl-")
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, os.RemoveAll(spool)) })
+		out, err := exec.CommandContext(t.Context(), "setfacl", "-b", spool).CombinedOutput()
+		require.NoError(t, err, string(out))
+		require.NoError(t, os.Chmod(spool, 0o777)) //nolint:gosec // the server is another user
+
+		repo := t.TempDir()
+		env := append(settings(fb, "noacl", repo),
+			"FBVAULT_SPOOL_PATH="+fb.SpoolPath+"/"+filepath.Base(spool), "FBVAULT_SPOOL_LOCAL_PATH="+spool)
+		r := fbvaultEnv(t, env, "stanza-create")
+		assert.Equal(t, 1, r.code)
+		assert.Contains(t, r.stderr, "permission denied")
+		assert.Contains(t, r.stderr, "setfacl -m u:"+strconv.Itoa(os.Getuid())+":rwx")
+		assert.Contains(t, r.stderr, spool)
+		assert.NoDirExists(t, filepath.Join(repo, "backup", "noacl"))
+		left, err := os.ReadDir(spool)
+		require.NoError(t, err)
+		assert.Empty(t, left)
 	})
 }
 

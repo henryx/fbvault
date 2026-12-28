@@ -13,6 +13,7 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 - Settings are read from the command-line flags, the `FBVAULT_*` environment variables and the TOML configuration file, in
   this order, with a table for each stanza.
 - `stanza-create` checks the Firebird server and the spool folder, and creates the folders of the stanza in the repository.
+  If the server's files can't be read for lack of permission, the error says how to give access.
   A lock lets one command at a time work on a stanza.
 - `backup` makes full and differential backups with `nbackup`, and stores them in the repository compressed and with their
   SHA-256 checksum.

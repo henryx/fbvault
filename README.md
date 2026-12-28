@@ -174,7 +174,16 @@ Give `sql-password` as an environment variable, or in a configuration file that 
 
 The Firebird server, not FBVault, writes backups and reads them back for a restore, so both must reach one folder. It can be a local folder when they run on the same host, or a network share otherwise. If they see it at different paths, set `spool-path` to the server's and `spool-local-path` to FBVault's.
 
-Both the user of the Firebird server and the one running FBVault must read, write and delete files there. It needs room for the largest database, uncompressed, and for a restore also for its differential backup.
+Both the user of the Firebird server and the one running FBVault must read, write and delete files there. Being able to write in the folder is not enough: Firebird creates its files with the mode `0660`, for its own user and group only. Use a folder of its own, not the one of the databases, and give both users access to it, with a default ACL for the files to come:
+
+```sh
+sudo mkdir -p /srv/firebird/spool
+sudo setfacl -m u:firebird:rwx,u:backup:rwx -m d:u:firebird:rwx,d:u:backup:rwx /srv/firebird/spool
+```
+
+Here the server runs as `firebird` and FBVault as `backup`. If Firebird runs in a container, use the UID it has there instead of the name: `84` for the user `firebird` of the official image, though its server runs as root by default, and root needs no entry. `stanza-create` checks the access in both directions.
+
+The spool folder needs room for the largest database, uncompressed, and for a restore also for its differential backup.
 
 ## Commands
 
