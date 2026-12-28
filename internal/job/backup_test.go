@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -85,6 +87,54 @@ func TestBackup(t *testing.T) {
 		return os.WriteFile(file, []byte("something else"), 0o600)
 	}), "nbackup")
 	assert.Len(t, stored(t, cfg), 3)
+}
+
+func TestBackupIncremental(t *testing.T) {
+	cfg := backupConfig(t)
+	// The server bases each backup on the last one it made of the level below.
+	guids := map[int]string{}
+	var levels []int
+	server := fakeServer{backup: func(file string, level int) error {
+		levels = append(levels, level)
+		own := fmt.Sprintf("backup %09d", len(levels))
+		if level == 0 {
+			guids[0] = own
+			return os.WriteFile(file, checkPage(own), 0o600)
+		}
+		data := make([]byte, 4096)
+		copy(data, "NBAK")
+		binary.LittleEndian.PutUint16(data[4:], 2)
+		binary.LittleEndian.PutUint16(data[6:], uint16(level)) //nolint:gosec // small
+		copy(data[8:], own)
+		copy(data[24:], guids[level-1])
+		guids[level] = own
+		return os.WriteFile(file, data, 0o600)
+	}}
+	run := func(backupType string) error {
+		return Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, server, "Sales", backupType)
+	}
+	for _, backupType := range []string{repo.Incr, repo.Incr, repo.Incr, repo.Diff, repo.Incr} {
+		require.NoError(t, run(backupType))
+	}
+	assert.Equal(t, []int{0, 1, 2, 1, 2}, levels)
+	backups := stored(t, cfg)
+	require.Len(t, backups, 5)
+	assert.Equal(t, repo.Full, backups[0].Type)
+	for i, base := range []int{0, 1, 0, 3} {
+		assert.Equal(t, backups[base].ID, backups[i+1].BasedOn)
+		assert.True(t, strings.HasPrefix(backups[i+1].ID, backups[0].ID+"_"))
+	}
+
+	// Another backup took the place of the last one.
+	guids[2] = "made by hand...."
+	require.ErrorContains(t, run(repo.Incr), "--type diff")
+	guids[0] = "made by hand...."
+	require.ErrorContains(t, run(repo.Diff), "--type full")
+	assert.Len(t, stored(t, cfg), 5)
+	require.NoError(t, run(repo.Full))
+	guids[0] = "made by hand...."
+	require.ErrorContains(t, run(repo.Incr), "--type full")
+	assert.Len(t, stored(t, cfg), 6)
 }
 
 func TestBackupWithoutBase(t *testing.T) {

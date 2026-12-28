@@ -128,7 +128,7 @@ func TestWrongCommandLine(t *testing.T) {
 		{"info with a flag for the database", []string{"info", "--db", "Sales"}, "--db"},
 		{"delete without backup", []string{"delete", "--db", "Sales"}, "--set"},
 		{"wrong output", []string{"list", "--output", "xml"}, "--output"},
-		{"wrong backup type", []string{"backup", "--db", "Sales", "--type", "incr"}, "--type"},
+		{"wrong backup type", []string{"backup", "--db", "Sales", "--type", "weekly"}, "--type"},
 		{"wrong log level", []string{"--log-level", "loud", "version"}, "--log-level"},
 		{"wrong compression", []string{"--compress-type", "rar", "version"}, "--compress-type"},
 		{"wrong repository type", []string{"--repo-type", "s3", "version"}, "--repo-type"},

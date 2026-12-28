@@ -16,8 +16,8 @@ import (
 )
 
 // Backup backs up a database, an alias or a path on the server, and stores the
-// backup in the repository. backupType is repo.Full or repo.Diff; without a
-// full backup, a differential one becomes full. With the setting
+// backup in the repository. backupType is repo.Full, repo.Diff or repo.Incr;
+// without a full backup, the others become full. With the setting
 // repo-expire-auto, the old backups of the database then expire.
 func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server Server, database, backupType string) (err error) {
 	if cfg.ExpireAuto && cfg.RetentionFull == 0 {
@@ -56,9 +56,13 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	if err != nil {
 		return "", err
 	}
-	if backupType == repo.Diff && !slices.ContainsFunc(backups, isFull) {
-		logger.Warn("no full backup in the repository: making one instead of a differential one", "database", database)
+	if backupType != repo.Full && !slices.ContainsFunc(backups, isFull) {
+		logger.Warn("no full backup in the repository: making one instead", "database", database, "type", backupType)
 		backupType = repo.Full
+	}
+	base, err := newBase(database, backupType, backups)
+	if err != nil {
+		return "", err
 	}
 	if err := t.step("connecting to the server"); err != nil {
 		return "", err
@@ -80,16 +84,12 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	logger.Info("backup started", "database", database, "type", backupType)
 	name := shared.newName(".nbk")
 	defer func() { err = errors.Join(err, shared.remove(name)) }()
-	level := 0
-	if backupType == repo.Diff {
-		level = 1
-	}
 	if err := t.step("the server is making the backup"); err != nil {
 		return "", err
 	}
-	err = server.Backup(ctx, database, shared.serverPath(name), level)
+	err = server.Backup(ctx, database, shared.serverPath(name), base.level)
 	if errors.Is(err, firebird.ErrNoBase) {
-		return "", fmt.Errorf("the history of %s has no full backup to base a differential one on, as after a restore: make a new one with --type full: %w", database, err)
+		return "", fmt.Errorf("%w: %w", base.err, err)
 	}
 	if err != nil {
 		return "", err
@@ -97,7 +97,7 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	if err := t.step("storing the backup in the repository"); err != nil {
 		return "", err
 	}
-	b, err = store(ctx, cfg, repository, b, backups, shared, name)
+	b, err = store(ctx, cfg, repository, b, base, shared, name)
 	if err != nil {
 		return "", err
 	}
@@ -106,12 +106,56 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	return b.ID, t.step(b.ID)
 }
 
+// base tells what a new backup is based on.
+type base struct {
+	level   int           // of nbackup, for the new backup
+	backups []repo.Backup // the server must base it on one of these; none for a full one
+	full    string        // the ID of the full backup of an incremental one
+	err     error         // if the server can't, or bases it on another one
+}
+
+// newBase returns the base of a new backup. backups are those the repository
+// has. The server chooses it, from the history of the database: the last backup
+// of the level below.
+func newBase(database, backupType string, backups []repo.Backup) (base, error) {
+	switch backupType {
+	case repo.Diff:
+		return base{
+			level:   1,
+			backups: slices.DeleteFunc(slices.Clone(backups), func(b repo.Backup) bool { return !isFull(b) }),
+			err: fmt.Errorf("the history of %s doesn't continue from a full backup in the repository, so a differential one can't be restored: make a new one with --type full",
+				database),
+		}, nil
+	case repo.Incr:
+		newest := backups[len(backups)-1]
+		chain, err := repo.ChainOf(backups, newest)
+		if err != nil {
+			return base{}, fmt.Errorf("an incremental backup can't be restored: %w: make a new one with --type diff", err)
+		}
+		// A differential backup has the same base as an incremental one that
+		// follows a full one, so it would fail too.
+		advice := repo.Diff
+		if isFull(newest) {
+			advice = repo.Full
+		}
+		return base{
+			level:   len(chain),
+			backups: []repo.Backup{newest},
+			full:    chain[0].ID,
+			err: fmt.Errorf("the history of %s doesn't continue from %s, the last backup in the repository, so an incremental one can't be restored: make a new one with --type %s",
+				database, newest.ID, advice),
+		}, nil
+	default:
+		return base{}, nil
+	}
+}
+
 // errMoreFiles is the error of a backup that would be, or is, incomplete.
 var errMoreFiles = errors.New("more than one file, and nbackup copies only the first one")
 
 // store stores the file name of the spool folder, which the server made for the
-// backup b. backups are those the repository has.
-func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b repo.Backup, backups []repo.Backup, shared spool, name string) (_ repo.Backup, err error) {
+// backup b.
+func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b repo.Backup, base base, shared spool, name string) (_ repo.Backup, err error) {
 	file, err := os.Open(shared.localPath(name)) //nolint:gosec // in the spool folder
 	if err != nil {
 		return b, shared.readError("the backup", err)
@@ -126,14 +170,18 @@ func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b rep
 	}
 
 	b.GUID = header.GUID
-	if b.Type == repo.Diff {
-		i := slices.IndexFunc(backups, func(full repo.Backup) bool { return isFull(full) && full.GUID == header.BasedOn })
+	full := base.full
+	if b.Type != repo.Full {
+		i := slices.IndexFunc(base.backups, func(b repo.Backup) bool { return b.GUID == header.BasedOn })
 		if header.BasedOn == "" || i < 0 {
-			return b, fmt.Errorf("the last full backup of %s is not in the repository, so a differential one can't be restored: make a new one with --type full", b.Database)
+			return b, base.err
 		}
-		b.BasedOn = backups[i].ID
+		b.BasedOn = base.backups[i].ID
+		if b.Type == repo.Diff {
+			full = b.BasedOn
+		}
 	}
-	b.ID = repo.NewID(b.Start, b.BasedOn)
+	b.ID = repo.NewID(b.Type, b.Start, full)
 	return repository.Add(ctx, cfg.Stanza, b, cfg.CompressType, file)
 }
 
