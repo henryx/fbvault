@@ -24,3 +24,4 @@ and the versions follow [Semantic Versioning](https://semver.org/).
   full backups of each database to keep.
 - `status` shows the running backup or restore of a stanza and the last ones, as text or JSON, and `cancel` cancels the
   running one.
+- A container image with only the `fbvault` binary, which runs as an ordinary user.

@@ -46,8 +46,14 @@ Running a command needs the folders it uses mounted, and Firebird reachable from
 
 ```sh
 $ docker run --rm \
+    -v /etc/fbvault/fbvault.toml:/etc/fbvault/fbvault.toml:ro \
+    -v /srv/firebird/spool:/srv/firebird/spool \
+    -v /srv/backup:/srv/backup \
+    -e FBVAULT_STANZA=fb01 -e FBVAULT_SQL_PASSWORD \
     quay.io/kubebird/fbvault:0.1.0 backup --db Sales
 ```
+
+On a host with SELinux, such as Fedora, add the option `z` to each mount (`:ro,z` and `:z`), so that the container may use the folder.
 
 - **Configuration:** mount the file at `/etc/fbvault/fbvault.toml`, read-only, or give every setting as a `FBVAULT_*` variable (see [Configuration](#configuration)). Pass the Firebird password as a variable.
 - **Spool folder:** mount it at `spool-local-path`, which is simplest at the same path as on the host. The user `65532` must read and delete the files Firebird writes there, so give it access, with a default ACL for the files to come:
