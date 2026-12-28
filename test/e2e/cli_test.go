@@ -72,7 +72,7 @@ func TestHelp(t *testing.T) {
 		"-D, --sql-dsn", "-W, --sql-password", "-P, --spool-path",
 		"-L, --spool-local-path", "-Z, --compress-type", "-X, --lock-path",
 		"-T, --repo-type", "-R, --repo-path", "-F, --repo-retention-full",
-		"-E, --repo-expire-auto",
+		"-E, --repo-expire-auto", "-M, --mode", "-A, --data-path", "-B, --data-local-path",
 	}
 	backup := []string{"-d, --db", "-t, --type"}
 	restore := []string{"-d, --db", "-s, --set", "-t, --target", "-f, --list-files"}
@@ -130,6 +130,7 @@ func TestWrongCommandLine(t *testing.T) {
 		{"wrong output", []string{"list", "--output", "xml"}, "--output"},
 		{"wrong backup type", []string{"backup", "--db", "Sales", "--type", "weekly"}, "--type"},
 		{"wrong log level", []string{"--log-level", "loud", "version"}, "--log-level"},
+		{"wrong mode", []string{"--mode", "hot", "version"}, "--mode"},
 		{"wrong compression", []string{"--compress-type", "rar", "version"}, "--compress-type"},
 		{"wrong repository type", []string{"--repo-type", "s3", "version"}, "--repo-type"},
 	}

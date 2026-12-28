@@ -21,9 +21,9 @@ import (
 func addBackups(t *testing.T, cfg *config.Config, databases ...string) (full1, diff1, full2 string) {
 	t.Helper()
 	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
-	full1 = repo.NewID(repo.Full, start, "")
-	diff1 = repo.NewID(repo.Diff, start.Add(time.Hour), full1)
-	full2 = repo.NewID(repo.Full, start.Add(2*time.Hour), "")
+	full1 = repo.NewID(repo.Physical, repo.Full, start, "")
+	diff1 = repo.NewID(repo.Physical, repo.Diff, start.Add(time.Hour), full1)
+	full2 = repo.NewID(repo.Physical, repo.Full, start.Add(2*time.Hour), "")
 	for _, database := range databases {
 		for _, b := range []repo.Backup{
 			{ID: full1, Type: repo.Full, Start: start},

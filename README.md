@@ -6,7 +6,7 @@ FBVault is a tool that backs up and restores Firebird databases, inspired from [
 
 ## Features
 
-- Backs up and restores a Firebird database: full, differential and incremental backups, and restores of a backup chain
+- Backs up and restores a Firebird database: full, differential and incremental backups, restores of a backup chain, and logical backups and file copies
 - Reports the status of backups and restores, and lists the backups in the repository and the backup history Firebird keeps
 - Cancels running jobs, deletes backups, and expires the old ones
 - Reads settings from a TOML configuration file, environment variables and command-line flags
@@ -74,8 +74,8 @@ The repository is where FBVault keeps backups, organised like a [pgBackRest repo
 
 | Path in the repository | Contains |
 |---|---|
-| `backup/<stanza>/<database>/<ID>/` | a [backup](#backup): `backup.json` describes it, with its checksum, and `database.nbk` is its data, with the extension `.zst` or `.gz` if compressed |
-| `job/<stanza>/` | the last [backups and restores](#status) that ran on a stanza |
+| `backup/<stanza>/<database>/<ID>/` | a [backup](#backup): `backup.json` describes it, with its checksum, and its data is `database.nbk` if it is physical, `database.fbk` if logical or `database.fdb` if archive, with the extension `.zst` or `.gz` if compressed |
+| `job/<stanza>/` | the last [backups and restores](#status) that ran on a stanza, and which databases an [archive backup](#archive-backups) has locked |
 | `lock/<stanza>.lock` | the [lock](#concurrent-commands) of a stanza, unless `lock-path` is set |
 
 `<database>` is the name given with `--db`, where characters other than letters, digits, `_`, `-` and `.` become `%XX`. An alias and the path of the same database are two names, with separate backups: always use the same one.
@@ -163,11 +163,14 @@ A stanza doesn't have to be in the file, if flags and variables give all the set
 | `sql-password` | `-W` | `[stanza.NAME]` | the password of the Firebird user | |
 | `spool-path` | `-P` | `[stanza.NAME]` | the spool folder, as the Firebird server sees it | required |
 | `spool-local-path` | `-L` | `[stanza.NAME]` | the spool folder, as FBVault sees it | `spool-path` |
+| `mode` | `-M` | `[stanza.NAME]` | how to make backups: `physical`, `logical` or `archive` (see [Backup](#backup)) | `physical` |
+| `data-path` | `-A` | `[stanza.NAME]` | for `archive`: the folder of the databases, as the Firebird server sees it | the paths are the same for both |
+| `data-local-path` | `-B` | `[stanza.NAME]` | for `archive`: the same folder, as FBVault sees it | `data-path` |
 | `compress-type` | `-Z` | `[stanza.NAME]` | how to compress backups: `zst`, `gz` or `none` | `none` |
 | `lock-path` | `-X` | `[stanza.NAME]` | a folder for the [stanza lock](#concurrent-commands) | in the repository |
 | `repo-type` | `-T` | `type` in `[stanza.NAME.repo]` | where the repository is; only `local`, a folder | `local` |
 | `repo-path` | `-R` | `path` in `[stanza.NAME.repo]` | the repository folder; stanzas can share it | `/var/lib/fbvault` |
-| `repo-retention-full` | `-F` | `retention-full` in `[stanza.NAME.repo]` | how many full backups of each database to keep, with the backups based on them (see [Expire](#expire)): a number, 1 or more | keep all |
+| `repo-retention-full` | `-F` | `retention-full` in `[stanza.NAME.repo]` | how many full backups of each database to keep in each mode, with the backups based on them (see [Expire](#expire)): a number, 1 or more | keep all |
 | `repo-expire-auto` | `-E` | `expire-auto` in `[stanza.NAME.repo]` | whether each `backup` then [expires](#expire) the old backups of its database: `true` or `false` | `false` |
 
 Give `sql-password` as an environment variable, or in a configuration file that only the user running FBVault can read: other users of the host can see the flags of a running command.
@@ -207,12 +210,25 @@ Running it again repeats the checks and keeps the backups, which is useful after
 $ fbvault --stanza fb01 backup --db Sales --type full
 $ fbvault --stanza fb01 backup --db Sales
 $ fbvault --stanza fb01 backup --db Sales --type incr
+$ fbvault --stanza fb01 --mode logical backup --db Sales
 ```
 
 | Flag | Meaning |
 |---|---|
 | `-d`, `--db NAME` | the database: an alias in the server's `databases.conf`, or its path on the server; required |
-| `-t`, `--type full\|diff\|incr` | the type of backup; default `diff` |
+| `-t`, `--type full\|diff\|incr` | the type of a `physical` backup; default `diff` |
+
+The setting `mode` says how the backup is made:
+
+| Mode | How | Good for |
+|---|---|---|
+| `physical` | the server copies the pages of the database with `nbackup`: all of them or only those changed | regular backups |
+| `logical` | the server exports the contents of the database with `gbak` | moving to a newer version of Firebird, or rebuilding the database |
+| `archive` | FBVault locks the database, copies its file, and unlocks it | large databases, when FBVault can read their files: the backup doesn't go through the spool folder |
+
+A `logical` or `archive` backup is always complete, so `--type` is an error with these modes, with exit code `2`. The modes can be mixed: `diff` and `incr` look only at the `physical` backups, and the others don't disturb their chains.
+
+These are the types of a `physical` backup:
 
 | Type | Contains | `nbackup` level | Needs to restore |
 |---|---|---|---|
@@ -222,11 +238,11 @@ $ fbvault --stanza fb01 backup --db Sales --type incr
 
 The database stays online. The Firebird server makes the backup with `nbackup`, through its Services API, and writes it to the spool folder. FBVault then stores it in the repository with its SHA-256 checksum, compressed if `compress-type` says so, and deletes it from the spool folder.
 
-Each backup has an ID, made of its start time in UTC and its type: `20261217-150000F` is a full backup, and `20261217-150000F_20261218-150000D` a differential one based on it. An incremental backup ends in `I`, and its ID also starts with that of the full backup of its chain: `20261217-150000F_20261219-150000I`.
+Each backup has an ID, made of its start time in UTC and its type: `20261217-150000F` is a full backup, and `20261217-150000F_20261218-150000D` a differential one based on it. An incremental backup ends in `I`, and its ID also starts with that of the full backup of its chain: `20261217-150000F_20261219-150000I`. A logical backup ends in `L`, and an archive one in `A`: `20261217-150000L`.
 
-The Firebird user that makes the backup must be `SYSDBA` or the owner of the database. From Firebird 4, a user with the system privilege `USE_NBACKUP_UTILITY` can make it too.
+The Firebird user that makes the backup must be `SYSDBA` or the owner of the database. From Firebird 4, a user with the system privilege `USE_NBACKUP_UTILITY` can make a physical one too, and one with `USE_GBAK_UTILITY` a logical one.
 
-A database made of more than one file (`select count(*) from rdb$files` is not 0) can't be backed up: `nbackup` copies only its first file, so `backup` refuses it. Use `gbak` for it. FBVault 0.1.0 did not notice, and stored incomplete backups of such databases; `restore` refuses them.
+A database made of more than one file (`select count(*) from rdb$files` is not 0) can be backed up only in `logical` mode. `nbackup` copies just its first file, so the other modes refuse it. FBVault 0.1.0 did not notice, and stored incomplete backups of such databases; `restore` refuses them.
 
 A differential backup needs a full one to start from. If the repository has none yet, `diff` makes a full backup instead and logs a warning. Firebird always starts from the last level 0 backup of the database, whoever made it, so if someone has run `nbackup` by hand in the meantime, the repository doesn't have the backup that the differential one would need. In that case `diff` fails and asks for a new full backup.
 
@@ -236,7 +252,25 @@ Without a full backup in the repository, `incr` makes one too. It fails, and sto
 
 Other programs can keep working on the database during a backup, as long as they connect through the server. A program that opens the file directly, with Firebird's embedded engine, locks it, and the backup fails with `Database already opened with engine instance, incompatible with current`. To avoid this, close that program and connect with the server's name before the path: `isql localhost:/srv/firebird/sales.fdb`, not `isql /srv/firebird/sales.fdb`.
 
-If the database is encrypted, its backup is encrypted too. FBVault doesn't store the key, so keep it safe: without it you can't open the restored database.
+#### Logical backups
+
+The server writes the export to the spool folder, and FBVault stores it as it does with the others. Its size depends on the data, not on the size of the database file. Restoring it creates the database again and rebuilds its indexes, so it takes longer than restoring a physical backup. It can be restored on the same version of Firebird or on a newer one, but an older one may refuse it.
+
+#### Archive backups
+
+FBVault asks the server where the database file is, locks the database, copies the file to the repository, and unlocks it. Programs can keep working meanwhile: the server writes the changes to a file next to the database, with the extension `.delta`, and merges them at the unlock. The folder of the database needs room for it.
+
+FBVault must be able to read the file of the database. If it sees the folder at another path than the server, for example because it runs in a container, set `data-path` to the server's and `data-local-path` to its own. As in the [spool folder](#spool-folder), Firebird's files are only for its own user, so give read access to the user of FBVault, for the files that exist and those to come:
+
+```sh
+sudo setfacl -R -m u:backup:rX -m d:u:backup:rX /srv/firebird/data
+```
+
+The database is unlocked also if the copy fails or is cancelled. If FBVault is killed or loses the server before it can do so, the database stays locked and the `.delta` file grows: the next `backup` of that database unlocks it first, and logs a warning. To unlock it at once, run `ALTER DATABASE END BACKUP` in `isql`. If someone else has locked the database, `backup` fails and leaves it as it is.
+
+#### Encrypted databases
+
+If the database is encrypted, its physical and archive backups are encrypted too. FBVault doesn't store the key, so keep it safe: without it you can't open the restored database.
 
 ### Restore
 
@@ -248,11 +282,11 @@ $ fbvault --stanza fb01 restore --db Sales --set 20261217-150000F --list-files
 | Flag | Meaning |
 |---|---|
 | `-d`, `--db NAME` | the database, as it was named in the backup; required |
-| `-s`, `--set ID` | the backup to restore; default the latest |
+| `-s`, `--set ID` | the backup to restore; default the latest, of any mode |
 | `-t`, `--target PATH` | where the server creates the database; default its original path |
 | `-f`, `--list-files` | print the paths of the files of the backup chain in the repository, one for each line, and restore nothing |
 
-FBVault finds the backups the chosen one needs, back to the full one, checks their checksums, and copies them to the spool folder; the Firebird server then restores them from there. The database goes back to the moment of the chosen backup: later changes are not in it.
+FBVault finds the backups the chosen one needs, back to the full one, checks their checksums, and copies them to the spool folder; the Firebird server then restores them from there, with `gbak` if the backup is logical and with `nbackup` otherwise. The setting `mode` doesn't matter here: the repository knows how each backup was made. The database goes back to the moment of the chosen backup: later changes are not in it.
 
 A restore never overwrites a database: if the target exists, the command fails. If the server fails during a restore, for example because its disk is full, it can leave an incomplete database at the target: delete it before trying again. To replace a database, restore it to a new path, check it, then point its alias in `databases.conf` to the new file.
 
@@ -282,10 +316,11 @@ Then stop the server, keep a copy of its security database (`security3.fdb`, `se
 
 ```text
 $ fbvault --stanza fb01 list
-DATABASE  ID                                 TYPE  START                 DURATION  SIZE     STORED
-Sales     20261217-150000F                   full  2026-12-17T15:00:00Z  42s       1.8 GiB  412 MiB
-Sales     20261217-150000F_20261218-150000D  diff  2026-12-18T15:00:00Z  3s        96 MiB   21 MiB
-Sales     20261217-150000F_20261219-150000I  incr  2026-12-19T15:00:00Z  1s        12 MiB   3 MiB
+DATABASE  ID                                 MODE      TYPE  START                 DURATION  SIZE     STORED
+Sales     20261217-150000F                   physical  full  2026-12-17T15:00:00Z  42s       1.8 GiB  412 MiB
+Sales     20261217-150000F_20261218-150000D  physical  diff  2026-12-18T15:00:00Z  3s        96 MiB   21 MiB
+Sales     20261217-150000F_20261219-150000I  physical  incr  2026-12-19T15:00:00Z  1s        12 MiB   3 MiB
+Sales     20261220-150000L                   logical   full  2026-12-20T15:00:00Z  1m5s      1.1 GiB  300 MiB
 ```
 
 | Flag | Meaning |
@@ -295,7 +330,7 @@ Sales     20261217-150000F_20261219-150000I  incr  2026-12-19T15:00:00Z  1s     
 
 `list` reads only the repository: it doesn't connect to the server and takes no lock. Backups are sorted by database, then by start time, in UTC. `SIZE` is the size of the backup before compression, `STORED` its size in the repository. Without backups it prints only the header, or `[]`.
 
-With `--output json` it prints an array with an object for each backup, which has what `backup.json` has: `id`, `type`, `database`, `based-on` (the backup just before it in the chain; not for `full`), `guid`, `server`, `start`, `stop`, `file`, `compress-type`, `size` and `stored-size` in bytes, and `sha256`.
+With `--output json` it prints an array with an object for each backup, which has what `backup.json` has: `id`, `mode`, `type`, `database`, `based-on` (the backup just before it in the chain; not for `full`), `guid` (not for `logical`), `server`, `start`, `stop`, `file`, `compress-type`, `size` and `stored-size` in bytes, and `sha256`.
 
 ### Info
 
@@ -354,6 +389,8 @@ Firebird has no way to stop `nbackup`, so if the server is already working, it g
 
 After a cancelled backup, the database stays online and nothing is left behind, but another backup of that database fails until the server has finished. Firebird also records the cancelled backup in its history, so if it was a full one, the next `diff` fails and asks for a new full backup. An `incr` can fail too, if it would be based on the cancelled backup, and its error says which type to make instead.
 
+The same is true of `gbak`, for a logical backup or restore. Cancelling an archive backup leaves nothing running on the server: FBVault stops the copy and unlocks the database.
+
 After a cancelled restore, the server can leave a database at the target, complete or not. Wait until the server has finished, then delete it.
 
 ### Delete
@@ -385,7 +422,7 @@ $ fbvault --stanza fb01 --repo-retention-full 4 expire
 | `-d`, `--db NAME` | only the backups of this database; default all the databases of the stanza |
 | `-n`, `--dry-run` | print the backups it would delete, as [`list`](#list) does, and delete nothing |
 
-For each database, `expire` keeps the newest full backups, as many as `repo-retention-full` says, and all the backups of their chains. It deletes the others, so a chain is kept or deleted as a whole. With one full backup a week and `repo-retention-full = 4`, for example, there are always at least three weeks to go back to. A database that is no longer backed up keeps its last backups.
+For each database, `expire` keeps the newest full backups, as many as `repo-retention-full` says, and all the backups of their chains. It deletes the others, so a chain is kept or deleted as a whole. Each [mode](#backup) has its own count: with `repo-retention-full = 2`, it keeps the last two physical full backups with their chains, the last two logical backups and the last two archive ones, so a logical backup never makes a physical chain expire. With one full backup a week and `repo-retention-full = 4`, for example, there are always at least three weeks to go back to. A database that is no longer backed up keeps its last backups.
 
 Without `repo-retention-full`, `expire` deletes nothing and ends with exit code `2`.
 

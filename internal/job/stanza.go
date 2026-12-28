@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"fbvault/internal/config"
+	"fbvault/internal/firebird"
 	"fbvault/internal/lock"
 	"fbvault/internal/repo"
 )
@@ -17,9 +18,17 @@ import (
 // server.
 type Server interface {
 	Version(ctx context.Context) (string, error)
-	// Backup makes a level 0 or 1 backup of a database in a new file.
+	// Backup makes a backup of a level of a database in a new file.
 	Backup(ctx context.Context, database, file string, level int) error
 	Restore(ctx context.Context, database string, backups ...string) error
+	// Export makes a logical backup of a database in a new file, and Import
+	// restores it.
+	Export(ctx context.Context, database, file string) error
+	Import(ctx context.Context, database, file string) error
+	// Database describes a database. While it is locked its file doesn't change.
+	Database(ctx context.Context, database string) (firebird.Database, error)
+	LockDatabase(ctx context.Context, database string) error
+	UnlockDatabase(ctx context.Context, database string) error
 }
 
 // CreateStanza checks the server and the spool folder of a stanza, then creates

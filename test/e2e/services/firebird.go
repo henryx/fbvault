@@ -24,6 +24,7 @@ const (
 	firebirdUID   = 84 // the user firebird of the image
 	spoolPath     = "/srv/firebird/spool"
 	databasePath  = "/var/lib/firebird/data/test.fdb"
+	dataPath      = "/srv/firebird/data"
 )
 
 // Versions returns the Firebird versions to test, one for each supported major
@@ -41,6 +42,8 @@ type Firebird struct {
 	Database       string // path of the database on the server
 	SpoolPath      string // the spool folder, as the server sees it
 	SpoolLocalPath string // the spool folder, as the tests see it
+	DataPath       string // a folder for databases that the tests can read, as the server sees it
+	DataLocalPath  string // the same folder, as the tests see it
 
 	container testcontainers.Container
 	aliases   sync.Mutex // protects databases.conf in the container
@@ -70,13 +73,17 @@ func (f *Firebird) Exec(ctx context.Context, command ...string) (string, error) 
 
 func (f *Firebird) close(ctx context.Context) error {
 	err := testcontainers.TerminateContainer(f.container, testcontainers.StopContext(ctx))
-	return errors.Join(err, os.RemoveAll(f.SpoolLocalPath))
+	return errors.Join(err, os.RemoveAll(f.SpoolLocalPath), os.RemoveAll(f.DataLocalPath))
 }
 
 func startFirebird(ctx context.Context, version string) (_ *Firebird, err error) {
-	spool, err := newSpool(ctx)
+	spool, err := newSharedFolder(ctx)
 	if err != nil {
 		return nil, err
+	}
+	data, err := newSharedFolder(ctx)
+	if err != nil {
+		return nil, errors.Join(err, os.RemoveAll(spool))
 	}
 	fb := &Firebird{
 		Version:        version,
@@ -85,6 +92,8 @@ func startFirebird(ctx context.Context, version string) (_ *Firebird, err error)
 		Database:       databasePath,
 		SpoolPath:      spoolPath,
 		SpoolLocalPath: spool,
+		DataPath:       dataPath,
+		DataLocalPath:  data,
 	}
 	defer func() {
 		if err != nil {
@@ -101,7 +110,7 @@ func startFirebird(ctx context.Context, version string) (_ *Firebird, err error)
 		}),
 		testcontainers.WithExposedPorts(firebirdPort),
 		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) {
-			hc.Binds = append(hc.Binds, spool+":"+spoolPath+":z")
+			hc.Binds = append(hc.Binds, spool+":"+spoolPath+":z", data+":"+dataPath+":z")
 		}),
 		// An open port isn't enough: Docker's proxy opens it before the server.
 		testcontainers.WithWaitStrategy(wait.ForExec([]string{
@@ -129,12 +138,12 @@ func startFirebird(ctx context.Context, version string) (_ *Firebird, err error)
 	return fb, nil
 }
 
-// newSpool makes a folder where both the server and the user of the tests can
+// newSharedFolder makes a folder where both the server and the user of the tests can
 // read and write each other's files.
-func newSpool(ctx context.Context) (string, error) {
-	dir, err := os.MkdirTemp("", "fbvault-spool-")
+func newSharedFolder(ctx context.Context) (string, error) {
+	dir, err := os.MkdirTemp("", "fbvault-shared-")
 	if err != nil {
-		return "", fmt.Errorf("make the spool folder: %w", err)
+		return "", fmt.Errorf("make a shared folder: %w", err)
 	}
 	server := "u:" + strconv.Itoa(firebirdUID) + ":rwx"
 	tests := "u:" + strconv.Itoa(os.Getuid()) + ":rwx"
@@ -150,7 +159,16 @@ func newSpool(ctx context.Context) (string, error) {
 // CreateDatabase creates a database with an empty table T (I integer), and an
 // alias for it. It returns its path on the server.
 func (f *Firebird) CreateDatabase(ctx context.Context, alias string) (string, error) {
-	path := "/var/lib/firebird/data/" + alias + ".fdb"
+	return f.createDatabase(ctx, alias, "/var/lib/firebird/data/")
+}
+
+// CreateSharedDatabase is CreateDatabase in the folder DataPath.
+func (f *Firebird) CreateSharedDatabase(ctx context.Context, alias string) (string, error) {
+	return f.createDatabase(ctx, alias, f.DataPath+"/")
+}
+
+func (f *Firebird) createDatabase(ctx context.Context, alias, folder string) (string, error) {
+	path := folder + alias + ".fdb"
 	// Firebird 4 reads databases.conf again only if its time has changed, in
 	// whole seconds: each change must move it, even two in the same second.
 	const script = `set -e

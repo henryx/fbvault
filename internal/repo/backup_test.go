@@ -17,10 +17,12 @@ import (
 
 func TestNewID(t *testing.T) {
 	start := time.Date(2026, 12, 17, 16, 0, 0, 0, time.FixedZone("CET", 3600))
-	full := NewID(Full, start, "")
+	full := NewID(Physical, Full, start, "")
 	assert.Equal(t, "20261217-150000F", full)
-	assert.Equal(t, "20261217-150000F_20261218-150000D", NewID(Diff, start.Add(24*time.Hour), full))
-	assert.Equal(t, "20261217-150000F_20261219-150000I", NewID(Incr, start.Add(48*time.Hour), full))
+	assert.Equal(t, "20261217-150000F_20261218-150000D", NewID(Physical, Diff, start.Add(24*time.Hour), full))
+	assert.Equal(t, "20261217-150000F_20261219-150000I", NewID(Physical, Incr, start.Add(48*time.Hour), full))
+	assert.Equal(t, "20261217-150000L", NewID(Logical, Full, start, ""))
+	assert.Equal(t, "20261217-150000A", NewID(Archive, Full, start, ""))
 }
 
 func TestFolderName(t *testing.T) {
@@ -61,11 +63,11 @@ func TestAdd(t *testing.T) {
 	want := make([]Backup, 0, 3)
 	// The second full backup sorts before the differential one of the first by
 	// time, after it by ID.
-	first := NewID(Full, start, "")
+	first := NewID(Physical, Full, start, "")
 	for _, b := range []Backup{
-		{ID: first, Type: Full, Start: start},
-		{ID: NewID(Full, start.Add(time.Hour), ""), Type: Full, Start: start.Add(time.Hour)},
-		{ID: NewID(Diff, start.Add(2*time.Hour), first), Type: Diff, BasedOn: first, Start: start.Add(2 * time.Hour)},
+		{Mode: Physical, ID: first, Type: Full, Start: start},
+		{Mode: Physical, ID: NewID(Physical, Full, start.Add(time.Hour), ""), Type: Full, Start: start.Add(time.Hour)},
+		{Mode: Physical, ID: NewID(Physical, Diff, start.Add(2*time.Hour), first), Type: Diff, BasedOn: first, Start: start.Add(2 * time.Hour)},
 	} {
 		b.Database, b.GUID, b.Server = "Sales", "{guid}", "test"
 		added, err := r.Add(t.Context(), "fb01", b, storage.Zstd, strings.NewReader("data"))
@@ -76,6 +78,18 @@ func TestAdd(t *testing.T) {
 	got, err := r.Backups("fb01", "Sales")
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
+}
+
+// FBVault 0.1.1 and earlier had no other mode.
+func TestBackupsWithoutMode(t *testing.T) {
+	r := New(t.TempDir())
+	folder := filepath.Join(r.databaseFolder("fb01", "Sales"), "20261217-150000F")
+	require.NoError(t, os.MkdirAll(folder, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, infoFile), []byte(`{"id": "20261217-150000F", "type": "full"}`), 0o600))
+	backups, err := r.Backups("fb01", "Sales")
+	require.NoError(t, err)
+	require.Len(t, backups, 1)
+	assert.Equal(t, Physical, backups[0].Mode)
 }
 
 func TestAddFails(t *testing.T) {
@@ -108,7 +122,7 @@ func TestChain(t *testing.T) {
 	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
 	add := func(hours int, backupType, full, basedOn string) string {
 		b := Backup{Database: "Sales", Type: backupType, BasedOn: basedOn, Start: start.Add(time.Duration(hours) * time.Hour)}
-		b.ID = NewID(backupType, b.Start, full)
+		b.ID = NewID(Physical, backupType, b.Start, full)
 		_, err := r.Add(t.Context(), "fb01", b, storage.Gzip, strings.NewReader(b.ID))
 		require.NoError(t, err)
 		return b.ID

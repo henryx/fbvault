@@ -41,9 +41,17 @@ func TestMoreThanOneFile(t *testing.T) {
 			cleanSpool(t, fb, "multi01")
 		}
 
+		r := fbvaultEnv(t, env, "--mode", "logical", "backup", "--db", database)
+		require.Equal(t, 0, r.code, r.stderr)
+		id := backups(t, folder)[2]
+		copied := strings.TrimSuffix(file, ".fdb") + "-logical.fdb"
+		r = fbvaultEnv(t, env, "restore", "--db", database, "--set", id, "--target", copied)
+		require.Equal(t, 0, r.code, r.stderr)
+		assertRows(t, fb, copied, 1)
+
 		// The backups made before are still good.
 		target := strings.TrimSuffix(file, ".fdb") + "-restored.fdb"
-		r := fbvaultEnv(t, env, "restore", "--db", database, "--target", target)
+		r = fbvaultEnv(t, env, "restore", "--db", database, "--set", good[1], "--target", target)
 		require.Equal(t, 0, r.code, r.stderr)
 		assertRows(t, fb, target, 1)
 	})

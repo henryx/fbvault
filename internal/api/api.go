@@ -56,7 +56,7 @@ func Run(ctx context.Context, args []string, version string, lookupEnv func(stri
 	parsed.BindTo(ctx, (*context.Context)(nil))
 	parsed.BindTo(stdout, (*io.Writer)(nil))
 	err = parsed.Run()
-	if errors.Is(err, errUnknownCommand) || errors.Is(err, config.ErrMissing) {
+	if errors.Is(err, errUnknownCommand) || errors.Is(err, errTypeOfMode) || errors.Is(err, config.ErrMissing) {
 		return usageError(stderr, err)
 	}
 	if err != nil {

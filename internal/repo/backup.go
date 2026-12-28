@@ -17,7 +17,15 @@ import (
 	"fbvault/internal/storage"
 )
 
-// The types of a backup, as the flag --type has them.
+// The modes of a backup, as the setting mode has them.
+const (
+	Physical = "physical" // nbackup
+	Logical  = "logical"  // gbak
+	Archive  = "archive"  // a copy of the file of the database
+)
+
+// The types of a backup, as the flag --type has them. Only a physical one can
+// be other than Full.
 const (
 	Full = "full"
 	Diff = "diff"
@@ -26,7 +34,6 @@ const (
 
 const (
 	infoFile   = "backup.json"
-	dataFile   = "database.nbk"
 	newBackup  = ".new" // the backup being stored
 	timeFormat = "20060102-150405"
 )
@@ -34,20 +41,27 @@ const (
 // Backup describes a backup in the repository.
 type Backup struct {
 	ID       string    `json:"id"`
+	Mode     string    `json:"mode"`
 	Type     string    `json:"type"`
 	Database string    `json:"database"`           // as the user named it
 	BasedOn  string    `json:"based-on,omitempty"` // the ID of the backup just before it in its chain
-	GUID     string    `json:"guid"`               // that Firebird gave it
+	GUID     string    `json:"guid,omitempty"`     // that Firebird gave it; not for a logical one
 	Server   string    `json:"server"`             // version of the server
 	Start    time.Time `json:"start"`
 	Stop     time.Time `json:"stop"`
 	storage.File
 }
 
-// NewID returns the ID of a backup of a type that starts at a time. full is the
-// ID of the full backup of its chain, which a full one doesn't have.
-func NewID(backupType string, start time.Time, full string) string {
+// NewID returns the ID of a backup of a mode and type that starts at a time.
+// full is the ID of the full backup of its chain, which a full one doesn't have.
+func NewID(mode, backupType string, start time.Time, full string) string {
 	stamp := start.UTC().Format(timeFormat)
+	switch mode {
+	case Logical:
+		return stamp + "L"
+	case Archive:
+		return stamp + "A"
+	}
 	switch backupType {
 	case Diff:
 		return full + "_" + stamp + "D"
@@ -55,6 +69,18 @@ func NewID(backupType string, start time.Time, full string) string {
 		return full + "_" + stamp + "I"
 	default:
 		return stamp + "F"
+	}
+}
+
+// dataFile returns the name of the data of a backup, before its compression.
+func (b Backup) dataFile() string {
+	switch b.Mode {
+	case Logical:
+		return "database.fbk"
+	case Archive:
+		return "database.fdb"
+	default:
+		return "database.nbk"
 	}
 }
 
@@ -129,6 +155,9 @@ func readBackups(folder string) ([]Backup, error) {
 		if b.ID != entry.Name() {
 			return nil, fmt.Errorf("read %s: it is of the backup %q", path, b.ID)
 		}
+		if b.Mode == "" {
+			b.Mode = Physical // made before the other modes existed
+		}
 		backups = append(backups, b)
 	}
 	slices.SortFunc(backups, func(a, b Backup) int {
@@ -157,7 +186,7 @@ func (r *Repo) Add(ctx context.Context, stanza string, b Backup, compressType st
 		}
 	}()
 
-	if b.File, err = storage.Write(ctx, temporary, dataFile, compressType, src); err != nil {
+	if b.File, err = storage.Write(ctx, temporary, b.dataFile(), compressType, src); err != nil {
 		return Backup{}, fmt.Errorf("store the backup: %w", err)
 	}
 	b.Stop = time.Now().UTC().Truncate(time.Second)

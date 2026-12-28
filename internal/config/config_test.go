@@ -35,6 +35,8 @@ sql-dsn = "backup@db.example.com:3051"
 sql-password = "file-password"
 spool-path = "/file/spool"
 spool-local-path = "/file/local"
+mode = "archive"
+data-path = "/file/data"
 compress-type = "gz"
 lock-path = "/file/lock"
 [stanza.fb01.repo]
@@ -56,6 +58,7 @@ func TestLoadFile(t *testing.T) {
 		SQLDSN:      DSN{User: "backup", Host: "db.example.com", Port: 3051},
 		SQLPassword: "file-password",
 		SpoolPath:   "/file/spool", SpoolLocalPath: "/file/local",
+		Mode: "archive", DataPath: "/file/data", DataLocalPath: "/file/data",
 		CompressType: "gz", LockPath: "/file/lock",
 		RepoType: "local", RepoPath: "/file/repo", RetentionFull: 4, ExpireAuto: true,
 	}, c)
@@ -70,7 +73,7 @@ func TestLoadDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &Config{
 		LogLevel: slog.LevelInfo, Stanza: "fb01", SQLDSN: DSN{User: "u", Host: "h", Port: 3050},
-		SpoolPath: "/spool", SpoolLocalPath: "/spool", CompressType: "none",
+		SpoolPath: "/spool", SpoolLocalPath: "/spool", Mode: "physical", CompressType: "none",
 		RepoType: "local", RepoPath: "/var/lib/fbvault",
 	}, c)
 }

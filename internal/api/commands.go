@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -13,9 +14,13 @@ import (
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
 	"fbvault/internal/job"
+	"fbvault/internal/repo"
 )
 
-var errUnknownCommand = errors.New("unknown command")
+var (
+	errUnknownCommand = errors.New("unknown command")
+	errTypeOfMode     = errors.New("--type is only for the mode physical")
+)
 
 // buildVersion is the version of the binary, as a type that kong can pass to
 // the commands.
@@ -28,7 +33,7 @@ type cli struct {
 	LogLevel string `short:"V" placeholder:"LEVEL" help:"How much to log: debug, info, warn or error (default: ${log_level_default})."`
 	settings
 
-	Backup       backupCmd       `cmd:"" help:"Back up a database: full, differential or incremental."`
+	Backup       backupCmd       `cmd:"" help:"Back up a database."`
 	Restore      restoreCmd      `cmd:"" help:"Restore a database from its backup chain, to the latest backup or a chosen one."`
 	List         listCmd         `cmd:"" help:"List the backups in the repository."`
 	Info         infoCmd         `cmd:"" help:"Show the backup history that Firebird keeps for a database."`
@@ -49,27 +54,38 @@ type settings struct {
 	SQLPassword       string `name:"sql-password" short:"W" placeholder:"PASSWORD" help:"The password of the Firebird user. Other users of the host can see it: prefer the configuration file."`
 	SpoolPath         string `short:"P" placeholder:"PATH" help:"The spool folder, as the Firebird server sees it."`
 	SpoolLocalPath    string `short:"L" placeholder:"PATH" help:"The spool folder, as FBVault sees it (default: the one of --spool-path)."`
+	Mode              string `short:"M" placeholder:"MODE" help:"How to make backups: physical, with nbackup; logical, with gbak; or archive, a copy of the database file (default: ${mode_default})."`
+	DataPath          string `short:"A" placeholder:"PATH" help:"For archive backups: the folder of the databases, as the Firebird server sees it (default: the paths are the same for both)."`
+	DataLocalPath     string `short:"B" placeholder:"PATH" help:"For archive backups: the same folder, as FBVault sees it (default: the one of --data-path)."`
 	CompressType      string `short:"Z" placeholder:"TYPE" help:"How to compress backups: zst, gz or none (default: ${compress_type_default})."`
 	LockPath          string `short:"X" placeholder:"PATH" help:"A folder for the stanza lock (default: in the repository)."`
 	RepoType          string `short:"T" placeholder:"TYPE" help:"Where the repository is: only local, a folder (default: ${repo_type_default})."`
 	RepoPath          string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default})."`
-	RepoRetentionFull string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps, with those based on them (default: all)."`
+	RepoRetentionFull string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps in each mode, with those based on them (default: all)."`
 	RepoExpireAuto    bool   `short:"E" help:"After each backup, expire the old ones of its database."`
 }
 
 type backupCmd struct {
 	DB   string `name:"db" short:"d" required:"" placeholder:"NAME" help:"The database: an alias in the server's databases.conf, or its path on the server."`
-	Type string `short:"t" placeholder:"TYPE" enum:"full,diff,incr" default:"diff" help:"The type of backup: full, diff or incr (default: ${default})."`
+	Type string `short:"t" placeholder:"TYPE" enum:"full,diff,incr" default:"diff" help:"The type of a physical backup: full, diff or incr (default: ${default})."`
 }
 
 // Run is called by kong.
-func (b *backupCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
-	return job.Backup(ctx, logger, cfg, newServer(cfg), b.DB, b.Type)
+func (b *backupCmd) Run(ctx context.Context, parsed *kong.Context, logger *slog.Logger, cfg *config.Config) error {
+	backupType := b.Type
+	if cfg.Mode != repo.Physical {
+		// Not the default, but on the command line.
+		if slices.ContainsFunc(parsed.Path, func(p *kong.Path) bool { return p.Flag != nil && p.Flag.Name == "type" }) {
+			return fmt.Errorf("%w: a %s backup is always complete", errTypeOfMode, cfg.Mode)
+		}
+		backupType = repo.Full
+	}
+	return job.Backup(ctx, logger, cfg, newServer(cfg), b.DB, backupType)
 }
 
 type restoreCmd struct {
 	DB        string `name:"db" short:"d" required:"" placeholder:"NAME" help:"The database, as it was named in the backup."`
-	Set       string `short:"s" placeholder:"ID" help:"The backup to restore (default: the latest)."`
+	Set       string `short:"s" placeholder:"ID" help:"The backup to restore (default: the latest, of any mode)."`
 	Target    string `short:"t" placeholder:"PATH" help:"Where the server creates the database (default: its original path)."`
 	ListFiles bool   `short:"f" help:"Print the files of the backup chain, and restore nothing."`
 }

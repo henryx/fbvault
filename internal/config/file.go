@@ -71,7 +71,8 @@ func parseFile(content, stanzaName string) (map[string]string, error) {
 	}
 	if err := collect(values, table, path, map[string]string{
 		sqlDSN: sqlDSN, sqlPassword: sqlPassword, spoolPath: spoolPath,
-		spoolLocalPath: spoolLocalPath, compressType: compressType, lockPath: lockPath,
+		spoolLocalPath: spoolLocalPath, mode: mode, dataPath: dataPath,
+		dataLocalPath: dataLocalPath, compressType: compressType, lockPath: lockPath,
 	}); err != nil {
 		return nil, err
 	}

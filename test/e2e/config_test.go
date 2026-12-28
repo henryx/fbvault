@@ -23,6 +23,9 @@ sql-dsn = "file@db.example.com:3051"
 sql-password = "s3cret"
 spool-path = "/file/spool"
 spool-local-path = "/file/local"
+mode = "archive"
+data-path = "/file/data"
+data-local-path = "/file/data-local"
 compress-type = "gz"
 lock-path = "/file/lock"
 
@@ -63,6 +66,9 @@ func TestSettingPrecedence(t *testing.T) {
 		{"sql-dsn", "-D", "flag@db.example.com:3050", "env@db.example.com:3050", "file@db.example.com:3051"},
 		{"spool-path", "-P", "/flag/spool", "/env/spool", "/file/spool"},
 		{"spool-local-path", "-L", "/flag/local", "/env/local", "/file/local"},
+		{"mode", "-M", "physical", "logical", "archive"},
+		{"data-path", "-A", "/flag/data", "/env/data", "/file/data"},
+		{"data-local-path", "-B", "/flag/dl", "/env/dl", "/file/data-local"},
 		{"compress-type", "-Z", "none", "zst", "gz"},
 		{"lock-path", "-X", "/flag/lock", "/env/lock", "/file/lock"},
 		{"repo-type", "-T", "local", "local", "local"},
@@ -121,6 +127,7 @@ func TestSettingDefaults(t *testing.T) {
 	r := fbvault(t, "-C", config, "-N", "fb02", "backup", "--db", "Sales")
 	logged(t, r, "sql-dsn", "other@db2.example.com:3050")
 	logged(t, r, "spool-local-path", "/other/spool")
+	logged(t, r, "mode", "physical")
 	logged(t, r, "compress-type", "none")
 	logged(t, r, "repo-type", "local")
 	logged(t, r, "repo-path", "/var/lib/fbvault")

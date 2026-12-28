@@ -51,7 +51,10 @@ func History(ctx context.Context, cfg *config.Config, server HistoryServer, data
 	}
 	ids := make(map[string]string, len(backups))
 	for _, b := range backups {
-		ids[b.GUID] = b.ID
+		// Firebird records only these.
+		if b.Mode == repo.Physical {
+			ids[b.GUID] = b.ID
+		}
 	}
 	recorded, err := server.History(ctx, database)
 	if err != nil {

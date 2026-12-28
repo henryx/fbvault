@@ -50,9 +50,9 @@ func printItems[T any](stdout io.Writer, output string, items []T, header []stri
 }
 
 func printBackups(stdout io.Writer, output string, backups []repo.Backup) error {
-	header := []string{"DATABASE", "ID", "TYPE", "START", "DURATION", "SIZE", "STORED"}
+	header := []string{"DATABASE", "ID", "MODE", "TYPE", "START", "DURATION", "SIZE", "STORED"}
 	return printItems(stdout, output, backups, header, func(b repo.Backup) []string {
-		return []string{b.Database, b.ID, b.Type, b.Start.Format(time.RFC3339), b.Stop.Sub(b.Start).String(),
+		return []string{b.Database, b.ID, b.Mode, b.Type, b.Start.Format(time.RFC3339), b.Stop.Sub(b.Start).String(),
 			formatSize(b.Size), formatSize(b.StoredSize)}
 	})
 }

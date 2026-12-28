@@ -12,6 +12,15 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 - `backup --type incr` makes an incremental backup, based on the one before it, whatever its type. `restore` follows the whole
   chain, `delete` refuses to delete a backup that others need, and `expire` keeps or deletes whole chains.
   Don't use FBVault 0.1.0 or 0.1.1 on a repository with incremental backups: their `expire` deletes some that should be kept.
+- The setting `mode` chooses how `backup` works: `physical`, with `nbackup`, as before; `logical`, with `gbak`, which can be
+  restored to a newer version of Firebird and supports databases with more than one file; or `archive`, which locks the database
+  and copies its file straight to the repository. For `archive`, `data-path` and `data-local-path` say where FBVault sees the files.
+  Don't use FBVault 0.1.0 or 0.1.1 on a repository with such backups: they take them for physical ones.
+
+### Changed
+
+- `list` has a column `MODE`, after `ID`, and its JSON output a field `mode`.
+- `repo-retention-full` counts the full backups of each mode separately.
 
 ## [0.1.1] - 2026-12-29
 

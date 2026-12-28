@@ -61,20 +61,28 @@ func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	}
 	files := make([]string, 0, len(chain))
 	for _, b := range chain {
-		name := shared.newName(".nbk")
+		name := shared.newName(spoolExtension(b))
 		defer func() { err = errors.Join(err, shared.remove(name)) }()
 		if err := copyToSpool(ctx, cfg, repository, b, shared.localPath(name)); err != nil {
 			return err
 		}
+		files = append(files, shared.serverPath(name))
+		if b.Mode == repo.Logical {
+			continue
+		}
 		if err := checkComplete(shared.localPath(name)); err != nil {
 			return fmt.Errorf("the backup %s can't be restored: %w", b.ID, err)
 		}
-		files = append(files, shared.serverPath(name))
 	}
 	if err := t.step("the server is restoring the backup"); err != nil {
 		return err
 	}
-	if err := server.Restore(ctx, target, files...); err != nil {
+	if last.Mode == repo.Logical {
+		err = server.Import(ctx, target, files[0])
+	} else {
+		err = server.Restore(ctx, target, files...)
+	}
+	if err != nil {
 		return err
 	}
 	logger.Info("restore completed", "database", database, "id", last.ID, "target", target)

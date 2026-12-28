@@ -33,7 +33,7 @@ func backups(t *testing.T, folder string) []string {
 	}
 	ids := []string{}
 	for _, e := range entries {
-		assert.Regexp(t, `^\d{8}-\d{6}F(_\d{8}-\d{6}[DI])?$`, e.Name())
+		assert.Regexp(t, `^\d{8}-\d{6}([LA]|F(_\d{8}-\d{6}[DI])?)$`, e.Name())
 		ids = append(ids, e.Name())
 	}
 	return ids

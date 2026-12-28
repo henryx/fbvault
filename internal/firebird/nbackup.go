@@ -16,6 +16,9 @@ type BackupHeader struct {
 	// MoreFiles tells that the database has more than one file. nbackup copies
 	// only the first one, so the backup is incomplete.
 	MoreFiles bool
+	// Locked tells, at level 0, that the file is a copy of a locked database, or
+	// that database itself.
+	Locked bool
 }
 
 var errHeader = errors.New("not a file of nbackup")
@@ -74,7 +77,8 @@ func readDatabaseHeader(page []byte) (BackupHeader, error) {
 	default:
 		return BackupHeader{}, fmt.Errorf("the on-disk structure %d of the database is not supported", ods)
 	}
-	var h BackupHeader
+	// hdr_flags: the state of the backup is 0x0c00, and stalled is 0x0400.
+	h := BackupHeader{Locked: page[43]&0x0c == 0x04}
 	for i := start; i+2 <= len(page) && page[i] != entryEnd; {
 		data := i + 2
 		next := data + int(page[i+1])

@@ -27,6 +27,9 @@ type Config struct {
 	SQLPassword    Secret
 	SpoolPath      string // as the Firebird server sees it
 	SpoolLocalPath string // as FBVault sees it
+	Mode           string // how to make backups: physical, logical or archive
+	DataPath       string // the folder of the databases, as the server sees it; empty: the paths are the same
+	DataLocalPath  string // the same folder, as FBVault sees it
 	CompressType   string
 	LockPath       string // empty: in the repository
 	RepoType       string
@@ -42,6 +45,9 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("sql-dsn", c.SQLDSN.String()),
 		slog.String("spool-path", c.SpoolPath),
 		slog.String("spool-local-path", c.SpoolLocalPath),
+		slog.String("mode", c.Mode),
+		slog.String("data-path", c.DataPath),
+		slog.String("data-local-path", c.DataLocalPath),
 		slog.String("compress-type", c.CompressType),
 		slog.String("lock-path", c.LockPath),
 		slog.String("repo-type", c.RepoType),
@@ -127,6 +133,9 @@ const (
 	sqlPassword    = "sql-password" //nolint:gosec // the name of the setting
 	spoolPath      = "spool-path"
 	spoolLocalPath = "spool-local-path"
+	mode           = "mode"
+	dataPath       = "data-path"
+	dataLocalPath  = "data-local-path"
 	compressType   = "compress-type"
 	lockPath       = "lock-path"
 	repoType       = "repo-type"
@@ -144,6 +153,9 @@ func settings() []setting {
 		{name: sqlPassword, check: func(string) error { return nil }},
 		{name: spoolPath, required: true},
 		{name: spoolLocalPath},
+		{name: mode, fallback: "physical", check: oneOf("physical", "logical", "archive")},
+		{name: dataPath},
+		{name: dataLocalPath},
 		{name: compressType, fallback: "none", check: oneOf("zst", "gz", "none")},
 		{name: lockPath},
 		{name: repoType, fallback: "local", check: oneOf("local")},
@@ -279,6 +291,9 @@ func build(values map[string]string) (*Config, error) {
 		SQLPassword:    Secret(values[sqlPassword]),
 		SpoolPath:      values[spoolPath],
 		SpoolLocalPath: values[spoolLocalPath],
+		Mode:           values[mode],
+		DataPath:       values[dataPath],
+		DataLocalPath:  values[dataLocalPath],
 		CompressType:   values[compressType],
 		LockPath:       values[lockPath],
 		RepoType:       values[repoType],
@@ -287,6 +302,9 @@ func build(values map[string]string) (*Config, error) {
 	}
 	if c.SpoolLocalPath == "" {
 		c.SpoolLocalPath = c.SpoolPath
+	}
+	if c.DataLocalPath == "" {
+		c.DataLocalPath = c.DataPath
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(values[logLevel])); err != nil {
 		return nil, fmt.Errorf("%s: %w", logLevel, err)

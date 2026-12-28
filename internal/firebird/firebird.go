@@ -18,11 +18,17 @@ const connectTimeout = 30 * time.Second
 
 // Codes of the Services API (ibase.h), which the driver doesn't export.
 const (
+	actionBackup   = 1   // isc_action_svc_backup
+	actionRestore  = 2   // isc_action_svc_restore
 	actionNBackup  = 20  // isc_action_svc_nbak
 	actionNRestore = 21  // isc_action_svc_nrest
 	argDatabase    = 106 // isc_spb_dbname
 	argLevel       = 5   // isc_spb_nbk_level
 	argBackupFile  = 6   // isc_spb_nbk_file
+	argGbakFile    = 5   // isc_spb_bkp_file
+	argOptions     = 108 // isc_spb_options
+
+	optionCreate = 0x2000 // isc_spb_res_create: never overwrite
 )
 
 // codeNoBase is the error of nbackup when the history of the database has no
@@ -61,7 +67,8 @@ func (s *Server) Version(ctx context.Context) (version string, err error) {
 
 // Backup backs up a database with nbackup to a new file: the whole database at
 // level 0, the pages changed since the last backup of the level below at the
-// others, which fail with ErrNoBase if there is none. The database is an alias or a path; the paths are those of the server.
+// others, which fail with ErrNoBase if there is none. The database is an alias
+// or a path; the paths are those of the server.
 func (s *Server) Backup(ctx context.Context, database, file string, level int) error {
 	request := firebirdsql.NewXPBWriterFromTag(actionNBackup)
 	request.PutString(argDatabase, database)
@@ -85,6 +92,26 @@ func (s *Server) Restore(ctx context.Context, database string, backups ...string
 		request.PutString(argBackupFile, backup)
 	}
 	return s.run(ctx, "restore with nbackup", request.Bytes())
+}
+
+// Export backs up a database with gbak to a new file. The database is an alias
+// or a path; the paths are those of the server.
+func (s *Server) Export(ctx context.Context, database, file string) error {
+	request := firebirdsql.NewXPBWriterFromTag(actionBackup)
+	request.PutString(argDatabase, database)
+	request.PutString(argGbakFile, file)
+	return s.run(ctx, "back up with gbak", request.Bytes())
+}
+
+// Import restores a database with gbak from a file that Export made. The
+// database is an alias or a path, and must not exist; the paths are those of
+// the server.
+func (s *Server) Import(ctx context.Context, database, file string) error {
+	request := firebirdsql.NewXPBWriterFromTag(actionRestore)
+	request.PutString(argGbakFile, file)
+	request.PutString(argDatabase, database)
+	request.PutInt32(argOptions, optionCreate)
+	return s.run(ctx, "restore with gbak", request.Bytes())
 }
 
 // run runs a job on the server and waits for its end. what is for errors.

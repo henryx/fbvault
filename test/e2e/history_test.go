@@ -36,7 +36,7 @@ func TestHistory(t *testing.T) {
 		createDatabase(t, fb, "HistoryB")
 		file := createDatabase(t, fb, "HistoryA")
 		run("stanza-create")
-		assert.Equal(t, [][]string{{"DATABASE", "ID", "TYPE", "START", "DURATION", "SIZE", "STORED"}}, table(run("list").stdout))
+		assert.Equal(t, [][]string{{"DATABASE", "ID", "MODE", "TYPE", "START", "DURATION", "SIZE", "STORED"}}, table(run("list").stdout))
 		assert.JSONEq(t, "[]", run("list", "-o", "json").stdout)
 
 		began := time.Now().UTC().Add(-time.Minute)
@@ -77,7 +77,7 @@ func TestHistory(t *testing.T) {
 		text := run("list", "-d", "HistoryA").stdout
 		rows := table(text)
 		require.Len(t, rows, 3)
-		assert.Equal(t, []string{"HistoryA", backups[0].ID, "full", backups[0].Start.Format(time.RFC3339)}, rows[1][:4])
+		assert.Equal(t, []string{"HistoryA", backups[0].ID, "physical", "full", backups[0].Start.Format(time.RFC3339)}, rows[1][:5])
 		assert.Contains(t, text, "MiB")
 		assert.Len(t, table(run("list", "-d", "NoSuch").stdout), 1)
 

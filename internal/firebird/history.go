@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/nakagami/firebirdsql"
 )
 
 // HistoryEntry is a run of nbackup that Firebird recorded in a database.
@@ -32,39 +30,28 @@ FROM RDB$BACKUP_HISTORY ORDER BY RDB$BACKUP_ID`
 
 // History returns the runs of nbackup on a database, an alias or a path on the
 // server, the oldest first.
-func (s *Server) History(ctx context.Context, database string) (_ []HistoryEntry, err error) {
-	connector, err := firebirdsql.NewConnector(s.dsn(database))
-	if err != nil {
-		// The error may have the DSN, and so the password.
-		return nil, fmt.Errorf("connect to the database %s: its name or the server is not valid", database)
-	}
-	db := sql.OpenDB(connector)
-	defer func() {
-		if closeErr := db.Close(); closeErr != nil && err == nil {
-			err = fmt.Errorf("disconnect from the database %s: %w", database, closeErr)
+func (s *Server) History(ctx context.Context, database string) (history []HistoryEntry, err error) {
+	err = s.withDatabase(ctx, database, func(db *sql.DB) error {
+		major, offset, err := versionAndOffset(ctx, db)
+		if err != nil {
+			return fmt.Errorf("read the version and clock of the server: %w", oneLine(err))
 		}
-	}()
-	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
-	defer cancel()
-	if err := db.PingContext(connectCtx); err != nil {
-		return nil, fmt.Errorf("connect to the database %s: %w", database, oneLine(err))
-	}
-
-	major, offset, err := versionAndOffset(ctx, db)
-	if err != nil {
-		return nil, fmt.Errorf("read the version and clock of the server: %w", oneLine(err))
-	}
-	history, err := readHistory(ctx, db)
-	if err != nil {
-		return nil, fmt.Errorf("read the backup history of %s: %w", database, oneLine(err))
-	}
-	if major < 4 {
+		if history, err = readHistory(ctx, db); err != nil {
+			return fmt.Errorf("read the backup history of %s: %w", database, oneLine(err))
+		}
+		if major >= 4 {
+			return nil
+		}
 		for i := range history {
 			history[i].Time = history[i].Time.Add(-offset)
 			if history[i].GUID, err = convertGUID3(history[i].GUID); err != nil {
-				return nil, fmt.Errorf("read the backup history of %s: %w", database, err)
+				return fmt.Errorf("read the backup history of %s: %w", database, err)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return history, nil
 }

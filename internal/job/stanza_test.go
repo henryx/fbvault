@@ -12,7 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"fbvault/internal/config"
+	"fbvault/internal/firebird"
 	"fbvault/internal/lock"
+	"fbvault/internal/repo"
 )
 
 // fakeServer has the spool folder at the same path as the tests.
@@ -32,6 +34,20 @@ func (f fakeServer) Backup(_ context.Context, _, file string, level int) error {
 	return f.backup(file, level)
 }
 
+func (fakeServer) Export(_ context.Context, _, file string) error {
+	return os.WriteFile(file, []byte("exported"), 0o600)
+}
+
+func (fakeServer) Import(context.Context, string, string) error { return nil }
+
+func (fakeServer) Database(context.Context, string) (firebird.Database, error) {
+	return firebird.Database{}, nil
+}
+
+func (fakeServer) LockDatabase(context.Context, string) error { return nil }
+
+func (fakeServer) UnlockDatabase(context.Context, string) error { return nil }
+
 func copyBackup(database, backup string) error {
 	data, err := os.ReadFile(backup)
 	if err != nil {
@@ -43,7 +59,7 @@ func copyBackup(database, backup string) error {
 func testConfig(t *testing.T) *config.Config {
 	t.Helper()
 	spool := t.TempDir()
-	return &config.Config{Stanza: "fb01", SpoolPath: spool, SpoolLocalPath: spool, RepoPath: t.TempDir()}
+	return &config.Config{Mode: repo.Physical, Stanza: "fb01", SpoolPath: spool, SpoolLocalPath: spool, RepoPath: t.TempDir()}
 }
 
 func TestCreateStanza(t *testing.T) {

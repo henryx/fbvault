@@ -51,11 +51,14 @@ func DependsOn(backups []Backup, id string) []Backup {
 }
 
 // Expired returns which of the backups of a database, by start time, to delete
-// to keep only the last full ones, as many as keep, and those that need them.
+// to keep only the last full ones of each mode, as many as keep, and those that
+// need them.
 func Expired(backups []Backup, keep int) []Backup {
-	kept := make(map[string]bool, keep)
+	kept := make(map[string]bool)
+	count := make(map[string]int) // by mode
 	for _, b := range slices.Backward(backups) {
-		if b.Type == Full && len(kept) < keep {
+		if b.Type == Full && count[b.Mode] < keep {
+			count[b.Mode]++
 			kept[b.ID] = true
 		}
 	}

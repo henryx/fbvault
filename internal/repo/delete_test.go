@@ -37,6 +37,11 @@ func TestExpired(t *testing.T) {
 		assert.Equal(t, want, ids(Expired(backups, keep)), "keep %d", keep)
 	}
 	assert.Empty(t, Expired(nil, 1))
+	modes := []Backup{
+		{ID: "L1", Mode: Logical, Type: Full}, {ID: "P1", Mode: Physical, Type: Full}, {ID: "A1", Mode: Archive, Type: Full},
+		{ID: "L2", Mode: Logical, Type: Full}, {ID: "P1_I", Mode: Physical, Type: Incr, BasedOn: "P1"},
+	}
+	assert.Equal(t, []string{"L1"}, ids(Expired(modes, 1)), "each mode has its own count")
 	orphan := Backup{ID: "F0_D", Type: Diff, BasedOn: "F0"}
 	assert.Equal(t, []string{"F0_D"}, ids(Expired([]Backup{orphan, backups[0]}, 1)), "its full backup is missing")
 	assert.Equal(t, []string{"F1_D"}, ids(DependsOn(backups, "F1")))
@@ -68,8 +73,8 @@ func TestDelete(t *testing.T) {
 	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
 	var backups []Backup
 	for hour := range 2 {
-		b := Backup{Database: "Sales", Type: Full, Start: start.Add(time.Duration(hour) * time.Hour)}
-		b.ID = NewID(Full, b.Start, "")
+		b := Backup{Database: "Sales", Mode: Physical, Type: Full, Start: start.Add(time.Duration(hour) * time.Hour)}
+		b.ID = NewID(Physical, Full, b.Start, "")
 		b, err := r.Add(t.Context(), "fb01", b, storage.None, strings.NewReader("data"))
 		require.NoError(t, err)
 		backups = append(backups, b)

@@ -26,19 +26,19 @@ func TestFormatSize(t *testing.T) {
 func TestPrintBackups(t *testing.T) {
 	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
 	backups := []repo.Backup{{
-		ID: "20261217-150000F", Type: "full", Database: "Sales", GUID: "{guid}", Server: "test", Start: start,
+		ID: "20261217-150000F", Mode: "physical", Type: "full", Database: "Sales", GUID: "{guid}", Server: "test", Start: start,
 		Stop: start.Add(62 * time.Second),
 		File: storage.File{Name: "database.nbk.zst", CompressType: "zst", Size: 2048, StoredSize: 1000, SHA256: "ab"},
 	}}
 	var out bytes.Buffer
 	require.NoError(t, printBackups(&out, "text", backups))
-	assert.Equal(t, `DATABASE  ID                TYPE  START                 DURATION  SIZE     STORED
-Sales     20261217-150000F  full  2026-12-17T15:00:00Z  1m2s      2.0 KiB  1000 B
+	assert.Equal(t, `DATABASE  ID                MODE      TYPE  START                 DURATION  SIZE     STORED
+Sales     20261217-150000F  physical  full  2026-12-17T15:00:00Z  1m2s      2.0 KiB  1000 B
 `, out.String())
 
 	out.Reset()
 	require.NoError(t, printBackups(&out, "json", backups))
-	assert.JSONEq(t, `[{"id": "20261217-150000F", "type": "full", "database": "Sales", "guid": "{guid}",
+	assert.JSONEq(t, `[{"id": "20261217-150000F", "mode": "physical", "type": "full", "database": "Sales", "guid": "{guid}",
 		"server": "test", "start": "2026-12-17T15:00:00Z", "stop": "2026-12-17T15:01:02Z",
 		"file": "database.nbk.zst", "compress-type": "zst", "size": 2048, "stored-size": 1000, "sha256": "ab"}]`, out.String())
 

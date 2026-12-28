@@ -12,6 +12,9 @@ FBVault makes full, differential and incremental backups of Firebird databases w
 .BR nbackup ,
 through the Services API of the server, and keeps them in a repository:
 a folder that only FBVault uses.
+It can also make logical backups, with
+.BR gbak ,
+and copies of the database file.
 It restores a database from its backup chain.
 .PP
 A
@@ -33,11 +36,12 @@ or its path on the server.
 Required.
 .TP
 \fB\-t, \-\-type\fR \fBfull\fR|\fBdiff\fR|\fBincr\fR
-The type of backup: the whole database, what has changed since the last full
+The type of a physical backup: the whole database, what has changed since the last full
 backup, or what has changed since the last backup of any type.
 The default is
 .BR diff .
 Without a full backup in the repository, the others make one.
+Backups of the other modes are always complete, so this flag is an error.
 .SS restore
 Restore a database from its backup chain to a new database.
 It never overwrites one.
@@ -48,7 +52,7 @@ Required.
 .TP
 \fB\-s, \-\-set\fR \fIID\fR
 The backup to restore.
-The default is the latest.
+The default is the latest, of any mode.
 .TP
 \fB\-t, \-\-target\fR \fIPATH\fR
 Where the server creates the database.
@@ -84,7 +88,7 @@ The default is
 .SS cancel
 Cancel the running backup or restore, and wait until it has stopped.
 Firebird can't stop
-.BR nbackup :
+.BR nbackup " or " gbak :
 the server ends by itself what it was doing.
 .SS delete
 Delete a backup from the repository.
@@ -152,6 +156,24 @@ The spool folder, as FBVault sees it.
 The default is that of
 .BR \-\-spool\-path .
 .TP
+\fB\-M, \-\-mode\fR \fBphysical\fR|\fBlogical\fR|\fBarchive\fR
+How to make backups: with
+.BR nbackup ,
+with
+.BR gbak ,
+or by locking the database and copying its file.
+The default is
+.BR physical .
+.TP
+\fB\-A, \-\-data\-path\fR \fIPATH\fR
+For archive backups: the folder of the databases, as the Firebird server sees it.
+By default the paths are the same for the server and FBVault.
+.TP
+\fB\-B, \-\-data\-local\-path\fR \fIPATH\fR
+For archive backups: the same folder, as FBVault sees it.
+The default is that of
+.BR \-\-data\-path .
+.TP
 \fB\-Z, \-\-compress\-type\fR \fBzst\fR|\fBgz\fR|\fBnone\fR
 How to compress backups.
 The default is
@@ -172,7 +194,7 @@ The default is
 \fB\-F, \-\-repo\-retention\-full\fR \fIN\fR
 How many full backups of each database
 .B expire
-keeps, with those based on them.
+keeps in each mode, with those based on them.
 .TP
 \fB\-E, \-\-repo\-expire\-auto\fR
 After each successful
