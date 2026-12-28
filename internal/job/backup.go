@@ -87,7 +87,11 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	if err := t.step("the server is making the backup"); err != nil {
 		return "", err
 	}
-	if err := server.Backup(ctx, database, shared.serverPath(name), level); err != nil {
+	err = server.Backup(ctx, database, shared.serverPath(name), level)
+	if errors.Is(err, firebird.ErrNoBase) {
+		return "", fmt.Errorf("the history of %s has no full backup to base a differential one on, as after a restore: make a new one with --type full: %w", database, err)
+	}
+	if err != nil {
 		return "", err
 	}
 	if err := t.step("storing the backup in the repository"); err != nil {

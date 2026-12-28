@@ -134,3 +134,78 @@ func TestRestoreByPath(t *testing.T) {
 		cleanSpool(t, fb, "restore02")
 	})
 }
+
+// A backup isn't in its own copy of the database: Firebird records it once it
+// is complete. So a restored database that takes the place of the original may
+// not have the full backup that the next differential one needs.
+func TestBackupAfterRestore(t *testing.T) {
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		const database = "AfterRestore"
+		repo := t.TempDir()
+		env := settings(fb, "restore03", repo)
+		file := createDatabase(t, fb, database)
+		run := func(args ...string) result {
+			t.Helper()
+			r := fbvaultEnv(t, env, append(args, "--db", database)...)
+			cleanSpool(t, fb, "restore03")
+			return r
+		}
+		succeed := func(args ...string) {
+			t.Helper()
+			r := run(args...)
+			require.Equal(t, 0, r.code, r.stderr)
+		}
+		// replace puts a backup in the place of the database, and adds a row.
+		replace := func(id string) {
+			t.Helper()
+			out, err := fb.Exec(t.Context(), "rm", file)
+			require.NoError(t, err, out)
+			succeed("restore", "--set", id)
+			addRow(t, fb, database)
+		}
+		target := strings.TrimSuffix(file, ".fdb") + "-copy.fdb"
+		// The latest backup has the rows of the database.
+		check := func(rows int) {
+			t.Helper()
+			assertRows(t, fb, database, rows)
+			succeed("restore", "--target", target)
+			assertRows(t, fb, target, rows)
+			out, err := fb.Exec(t.Context(), "rm", target)
+			require.NoError(t, err, out)
+		}
+		folder := filepath.Join(repo, "backup", "restore03", database)
+		require.Equal(t, 0, fbvaultEnv(t, env, "stanza-create").code)
+		addRow(t, fb, database)
+		succeed("backup", "--type", "full")
+		addRow(t, fb, database)
+		succeed("backup")
+		ids := backups(t, folder)
+		require.Len(t, ids, 2)
+
+		// From the differential backup: its copy has the full one.
+		replace(ids[1])
+		succeed("backup")
+		check(3)
+
+		// From the first full backup: its copy has none.
+		replace(ids[0])
+		r := run("backup")
+		assert.Equal(t, 1, r.code)
+		assert.Contains(t, r.stderr, "--type full")
+		assert.Len(t, backups(t, folder), 3)
+		succeed("backup", "--type", "full")
+		check(2)
+		addRow(t, fb, database)
+		succeed("backup")
+		check(3)
+
+		// From a later full backup: its copy has the full one before it.
+		addRow(t, fb, database)
+		succeed("backup", "--type", "full")
+		ids = backups(t, folder)
+		require.Len(t, ids, 6)
+		replace(ids[5])
+		succeed("backup")
+		check(5)
+	})
+}

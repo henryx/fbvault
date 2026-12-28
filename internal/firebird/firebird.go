@@ -4,7 +4,9 @@ package firebird
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +24,14 @@ const (
 	argLevel       = 5   // isc_spb_nbk_level
 	argBackupFile  = 6   // isc_spb_nbk_file
 )
+
+// codeNoBase is the error of nbackup when the history of the database has no
+// backup of the level below (nbackup_lostrec_db).
+const codeNoBase = 337117235
+
+// ErrNoBase is the error of a level 1 backup of a database that has no level 0
+// one in its history.
+var ErrNoBase = errors.New("no level 0 backup in the history of the database")
 
 // Server is a Firebird server. It is safe for concurrent use: each call has its
 // own connection.
@@ -50,14 +60,19 @@ func (s *Server) Version(ctx context.Context) (version string, err error) {
 }
 
 // Backup backs up a database with nbackup to a new file: the whole database at
-// level 0, the pages changed since the last level 0 backup at level 1. The
-// database is an alias or a path; the paths are those of the server.
+// level 0, the pages changed since the last level 0 backup at level 1, which
+// fails with ErrNoBase if there is none. The database is an alias or a path; the paths are those of the server.
 func (s *Server) Backup(ctx context.Context, database, file string, level int) error {
 	request := firebirdsql.NewXPBWriterFromTag(actionNBackup)
 	request.PutString(argDatabase, database)
 	request.PutString(argBackupFile, file)
 	request.PutInt32(argLevel, int32(level)) //nolint:gosec // 0 or 1
-	return s.run(ctx, "back up with nbackup", request.Bytes())
+	err := s.run(ctx, "back up with nbackup", request.Bytes())
+	var fbErr *firebirdsql.FbError
+	if errors.As(err, &fbErr) && slices.Contains(fbErr.GDSCodes, codeNoBase) {
+		return fmt.Errorf("%w: %w", ErrNoBase, err)
+	}
+	return err
 }
 
 // Restore restores a database with nbackup from a chain of backups, the level 0

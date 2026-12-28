@@ -248,6 +248,8 @@ FBVault finds the backups the chosen one needs, checks their checksums, and copi
 
 A restore never overwrites a database: if the target exists, the command fails. If the server fails during a restore, for example because its disk is full, it can leave an incomplete database at the target: delete it before trying again. To replace a database, restore it to a new path, check it, then point its alias in `databases.conf` to the new file.
 
+Once a restored database has taken the place of the original, make a new full backup of it. Firebird records a backup in the history of the database only when it is complete, so the restored copy doesn't know the full backup it comes from: the next `diff` is based on an older full backup, which may expire sooner, or fails if there is none.
+
 ### Security database
 
 The users of a Firebird server and their password data are in its security database, which `databases.conf` calls `security.db`. The backups of the other databases don't contain them, so back it up too:

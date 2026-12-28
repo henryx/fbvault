@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"fbvault/internal/config"
+	"fbvault/internal/firebird"
 	"fbvault/internal/repo"
 )
 
@@ -84,6 +85,16 @@ func TestBackup(t *testing.T) {
 		return os.WriteFile(file, []byte("something else"), 0o600)
 	}), "nbackup")
 	assert.Len(t, stored(t, cfg), 3)
+}
+
+func TestBackupWithoutBase(t *testing.T) {
+	cfg := backupConfig(t)
+	logger := slog.New(slog.DiscardHandler)
+	require.NoError(t, Backup(t.Context(), logger, cfg, fakeServer{backup: fakeBackup(guid1)}, "Sales", repo.Full))
+	err := Backup(t.Context(), logger, cfg, fakeServer{backup: func(string, int) error { return firebird.ErrNoBase }}, "Sales", repo.Diff)
+	require.ErrorIs(t, err, firebird.ErrNoBase)
+	require.ErrorContains(t, err, "--type full")
+	assert.Len(t, stored(t, cfg), 1)
 }
 
 func TestBackupUnreadable(t *testing.T) {
