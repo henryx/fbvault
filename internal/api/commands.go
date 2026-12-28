@@ -1,0 +1,101 @@
+package api
+
+import (
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/alecthomas/kong"
+)
+
+var (
+	errNotImplemented = errors.New("not implemented yet")
+	errUnknownCommand = errors.New("unknown command")
+)
+
+// buildVersion is the version of the binary, as a type that kong can pass to
+// the commands.
+type buildVersion string
+
+// cli is the command line. The short form of a flag is uppercase if the flag is
+// global and lowercase if it belongs to a command; only -h is an exception.
+type cli struct {
+	Config   string `short:"C" placeholder:"FILE" default:"/etc/fbvault/fbvault.toml" help:"Configuration file (default: ${default})."`
+	LogLevel string `short:"V" placeholder:"LEVEL" enum:"debug,info,warn,error" default:"info" help:"How much to log: debug, info, warn or error (default: ${default})."`
+	settings
+
+	Backup       backupCmd       `cmd:"" help:"Back up a database: full or differential."`
+	Restore      restoreCmd      `cmd:"" help:"Restore a database from its backup chain, to the latest backup or a chosen one."`
+	StanzaCreate stanzaCreateCmd `cmd:"" help:"Create the stanza of a Firebird server in the repository."`
+	Version      versionCmd      `cmd:"" help:"Print the FBVault version."`
+	Help         helpCmd         `cmd:"" help:"Print the commands, or the flags of one command."`
+}
+
+// settings are the global flags that choose a stanza and replace its settings.
+type settings struct {
+	Stanza         string `short:"N" placeholder:"NAME" help:"The stanza: a name for the Firebird server."`
+	SQLDSN         string `name:"sql-dsn" short:"D" placeholder:"USER@HOST[:PORT]" help:"The Firebird server (default port: 3050)."`
+	SQLPassword    string `name:"sql-password" short:"W" placeholder:"PASSWORD" help:"The password of the Firebird user. Other users of the host can see it: prefer the configuration file."`
+	SpoolPath      string `short:"P" placeholder:"PATH" help:"The spool folder, as the Firebird server sees it."`
+	SpoolLocalPath string `short:"L" placeholder:"PATH" help:"The spool folder, as FBVault sees it (default: the one of --spool-path)."`
+	CompressType   string `short:"Z" placeholder:"TYPE" enum:"zst,gz,none" default:"zst" help:"How to compress backups: zst, gz or none (default: ${default})."`
+	LockPath       string `short:"X" placeholder:"PATH" help:"A folder for the stanza lock (default: in the repository)."`
+	RepoType       string `short:"T" placeholder:"TYPE" enum:"local" default:"local" help:"Where the repository is: only local, a folder (default: ${default})."`
+	RepoPath       string `short:"R" placeholder:"PATH" default:"/var/lib/fbvault" help:"The repository folder (default: ${default})."`
+}
+
+type backupCmd struct {
+	DB   string `name:"db" short:"d" required:"" placeholder:"NAME" help:"The database: an alias in the server's databases.conf, or its path on the server."`
+	Type string `short:"t" placeholder:"TYPE" enum:"full,diff" default:"diff" help:"The type of backup: full or diff (default: ${default})."`
+}
+
+// Run is called by kong.
+func (*backupCmd) Run() error { return errNotImplemented }
+
+type restoreCmd struct {
+	DB        string `name:"db" short:"d" required:"" placeholder:"NAME" help:"The database, as it was named in the backup."`
+	Set       string `short:"s" placeholder:"ID" help:"The backup to restore (default: the latest)."`
+	Target    string `short:"t" placeholder:"PATH" help:"Where the server creates the database (default: its original path)."`
+	ListFiles bool   `short:"f" help:"Print the files of the backup chain, and restore nothing."`
+}
+
+// Run is called by kong.
+func (*restoreCmd) Run() error { return errNotImplemented }
+
+type stanzaCreateCmd struct{}
+
+// Run is called by kong.
+func (*stanzaCreateCmd) Run() error { return errNotImplemented }
+
+type versionCmd struct{}
+
+// Run is called by kong.
+func (*versionCmd) Run(stdout io.Writer, version buildVersion) error {
+	if _, err := fmt.Fprintf(stdout, "fbvault %s\n", version); err != nil {
+		return fmt.Errorf("print the version: %w", err)
+	}
+	return nil
+}
+
+type helpCmd struct {
+	Command string `arg:"" optional:"" help:"The command to print the flags of."`
+}
+
+// Run is called by kong.
+func (h *helpCmd) Run(parser *kong.Kong) error {
+	var args []string
+	if h.Command != "" {
+		args = []string{h.Command}
+	}
+	ctx, err := kong.Trace(parser, args)
+	if err != nil {
+		return fmt.Errorf("find the command: %w", err)
+	}
+	if h.Command != "" && (ctx.Error != nil || ctx.Selected() == nil) {
+		return fmt.Errorf("%w: %s", errUnknownCommand, h.Command)
+	}
+	if err := ctx.PrintUsage(false); err != nil {
+		return fmt.Errorf("print the help: %w", err)
+	}
+	return nil
+}

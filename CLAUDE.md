@@ -16,12 +16,14 @@ Folders, what each holds, and which package may import which:
 flowchart TD
     subgraph main["module fbvault"]
         cmd["cmd/fbvault/<br>entry point"]
+        api["internal/api/<br>commands and flags"]
     end
     subgraph e2e["test/e2e/ (module fbvault/test/e2e)"]
         tests["test/e2e/<br>e2e tests"]
         withservices["cmd/withservices/<br>runs the integration tests with each Firebird"]
         services["services/<br>Firebird containers and spool folder"]
     end
+    cmd --> api
     tests -.-> services
     withservices -.-> services
 ```
