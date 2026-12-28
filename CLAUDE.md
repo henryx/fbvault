@@ -17,6 +17,7 @@ flowchart TD
     subgraph main["module fbvault"]
         cmd["cmd/fbvault/<br>entry point"]
         api["internal/api/<br>commands and flags"]
+        config["internal/config/<br>settings from flags, variables and file"]
     end
     subgraph e2e["test/e2e/ (module fbvault/test/e2e)"]
         tests["test/e2e/<br>e2e tests"]
@@ -24,6 +25,7 @@ flowchart TD
         services["services/<br>Firebird containers and spool folder"]
     end
     cmd --> api
+    api --> config
     tests -.-> services
     withservices -.-> services
 ```

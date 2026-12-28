@@ -24,6 +24,12 @@ type result struct {
 // environment.
 func fbvault(t *testing.T, args ...string) result {
 	t.Helper()
+	return fbvaultEnv(t, nil, args...)
+}
+
+// fbvaultEnv is fbvault with the variables env, as NAME=value.
+func fbvaultEnv(t *testing.T, env []string, args ...string) result {
+	t.Helper()
 	bin := os.Getenv("TEST_BIN")
 	require.NotEmpty(t, bin, "TEST_BIN is not set: run the tests with make")
 
@@ -34,6 +40,7 @@ func fbvault(t *testing.T, args ...string) result {
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
+	cmd.Env = append(cmd.Env, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

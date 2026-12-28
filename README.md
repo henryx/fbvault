@@ -129,14 +129,14 @@ path = "/srv/backup"
 
 Each stanza has its own table, `[stanza.NAME]`, and its repository settings are in `[stanza.NAME.repo]`, without the prefix `repo-`. `--stanza` (or `FBVAULT_STANZA`) chooses the stanza, and a command reads only the tables of that one. Flags and environment variables replace the settings of the chosen stanza.
 
-A stanza doesn't have to be in the file, if flags and variables give all the settings it needs. The default file may be missing, but one named with `--config` must exist. An unknown name or an invalid value is an error, with exit code `2`.
+A stanza doesn't have to be in the file, if flags and variables give all the settings it needs. The default file may be missing, but one named with `--config` must exist. An unknown name in the file, an invalid value or a missing required setting is an error, with exit code `2`. An empty environment variable is the same as none. `version` and `help` need no configuration, and don't read it.
 
 ### Settings
 
 | Setting | Short | In the file | Meaning | Default |
 |---|---|---|---|---|
 | `log-level` | `-V` | top level | how much to log: `debug`, `info`, `warn` or `error` | `info` |
-| `stanza` | `-N` | the name of the table | the stanza: a name for the Firebird server | required |
+| `stanza` | `-N` | the name of the table | the stanza: a name for the Firebird server, of letters, digits, `.`, `_` and `-` | required |
 | `sql-dsn` | `-D` | `[stanza.NAME]` | the server, as `user@host[:port]` | required; port `3050` |
 | `sql-password` | `-W` | `[stanza.NAME]` | the password of the Firebird user | |
 | `spool-path` | `-P` | `[stanza.NAME]` | the spool folder, as the Firebird server sees it | required |

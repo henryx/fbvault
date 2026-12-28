@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 	"unicode"
 
@@ -50,13 +52,16 @@ func TestLongAndShortFlags(t *testing.T) {
 	assert.Equal(t, restoreCmd{DB: "Sales", Set: "20261217-150000F", ListFiles: true}, long.Restore)
 }
 
-func TestDefaults(t *testing.T) {
-	c, _ := parse(t, "backup", "--db", "Sales")
-	assert.Equal(t, "/etc/fbvault/fbvault.toml", c.Config)
-	assert.Equal(t, "info", c.LogLevel)
-	assert.Equal(t, "zst", c.CompressType)
-	assert.Equal(t, "local", c.RepoType)
-	assert.Equal(t, "/var/lib/fbvault", c.RepoPath)
+func noEnv(string) (string, bool) { return "", false }
+
+// globalFlags finds only those given.
+func TestGlobalFlags(t *testing.T) {
+	var c cli
+	parser, err := newParser(&c, io.Discard, io.Discard, func(int) {})
+	require.NoError(t, err)
+	parsed, err := parser.Parse([]string{"-R", "/srv/backup", "backup", "-N", "fb01", "--db", "Sales"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"repo-path": "/srv/backup", "stanza": "fb01"}, globalFlags(parsed))
 	assert.Equal(t, "diff", c.Backup.Type)
 }
 
@@ -69,7 +74,10 @@ func TestRunNotImplemented(t *testing.T) {
 	for name, args := range tests {
 		t.Run(name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			assert.Equal(t, exitFailed, Run(args, "1.2.3", &stdout, &stderr))
+			file := filepath.Join(t.TempDir(), "fbvault.toml")
+			require.NoError(t, os.WriteFile(file, []byte("[stanza.fb01]\nsql-dsn = \"u@h\"\nspool-path = \"/spool\"\n"), 0o600))
+			args := append([]string{"-C", file, "-N", "fb01"}, args...)
+			assert.Equal(t, exitFailed, Run(t.Context(), args, "1.2.3", noEnv, &stdout, &stderr))
 			assert.Empty(t, stdout.String())
 			assert.Contains(t, stderr.String(), "level=ERROR")
 			assert.Contains(t, stderr.String(), "command="+name)
@@ -83,13 +91,13 @@ func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken pi
 
 func TestRunOutputError(t *testing.T) {
 	var stderr bytes.Buffer
-	assert.Equal(t, exitFailed, Run([]string{"version"}, "1.2.3", brokenWriter{}, &stderr))
+	assert.Equal(t, exitFailed, Run(t.Context(), []string{"version"}, "1.2.3", noEnv, brokenWriter{}, &stderr))
 	assert.Contains(t, stderr.String(), "broken pipe")
 }
 
 func TestDebugLogHasNoPassword(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	assert.Equal(t, exitOK, Run([]string{"-V", "debug", "-W", "s3cret", "version"}, "1.2.3", &stdout, &stderr))
+	assert.Equal(t, exitOK, Run(t.Context(), []string{"-V", "debug", "-W", "s3cret", "version"}, "1.2.3", noEnv, &stdout, &stderr))
 	assert.Equal(t, "fbvault 1.2.3\n", stdout.String())
 	assert.Contains(t, stderr.String(), "level=DEBUG")
 	assert.NotContains(t, stderr.String(), "s3cret")
