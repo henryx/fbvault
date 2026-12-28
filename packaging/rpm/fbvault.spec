@@ -1,0 +1,63 @@
+# packaging/build.sh replaces the version of the package and that of the binary,
+# which differ for a pre-release (0.1.0~rc.1 and 0.1.0-rc.1).
+%global binary_version %{version}
+
+# The binary is static and stripped, as that of the releases.
+%global debug_package %{nil}
+
+Name:           fbvault
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        Back up and restore Firebird databases
+
+# FBVault is Apache-2.0. The Go modules linked in the binary are MIT
+# (BurntSushi/toml, alecthomas/kong, nakagami/chacha20, nakagami/firebirdsql,
+# and the xxhash of klauspost/compress) or BSD-3-Clause (kardianos/osext,
+# klauspost/compress, nyarla/go-crypt, golang.org/x/text).
+License:        Apache-2.0 AND MIT AND BSD-3-Clause
+URL:            https://github.com/henryx/fbvault
+Source0:        fbvault-%{binary_version}.tar.gz
+Source1:        fbvault-%{binary_version}-vendor.tar.gz
+
+ExclusiveArch:  %{golang_arches}
+BuildRequires:  golang >= 1.27
+BuildRequires:  go-rpm-macros
+
+%description
+FBVault makes full and differential backups of Firebird databases with nbackup,
+through the Services API of the server, and keeps them compressed and with their
+checksums in a repository. It restores a database from its backup chain, and
+expires the old backups. It is inspired by pgBackRest.
+
+%prep
+%autosetup -n fbvault-%{binary_version} -a 1 -N
+
+%build
+export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=vendor
+go build -trimpath -ldflags "-s -w -X main.version=%{binary_version}" -o fbvault ./cmd/fbvault
+
+%install
+install -Dpm 0755 fbvault %{buildroot}%{_bindir}/fbvault
+install -Dpm 0644 docs/fbvault.1 %{buildroot}%{_mandir}/man1/fbvault.1
+install -d %{buildroot}%{_sysconfdir}/fbvault
+# The licences of the modules, in their folders.
+find vendor -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' \) \
+	-exec install -Dpm 0644 {} %{buildroot}%{_licensedir}/fbvault/{} \;
+
+%check
+export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=vendor
+go test ./...
+
+%files
+%license LICENSE
+# From it RPM declares the modules that are bundled.
+%license vendor/modules.txt
+%{_licensedir}/fbvault/vendor/
+%doc README.md CHANGELOG.md
+%{_bindir}/fbvault
+%{_mandir}/man1/fbvault.1*
+%dir %{_sysconfdir}/fbvault
+
+%changelog
+* Mon Dec 28 2026 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.1.0-1
+- First version

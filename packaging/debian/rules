@@ -1,0 +1,39 @@
+#!/usr/bin/make -f
+
+export CGO_ENABLED := 0
+export GOTOOLCHAIN := local
+export GOPROXY := off
+export GOFLAGS := -mod=vendor
+export GOCACHE := $(CURDIR)/debian/.gocache
+
+# packaging/build.sh gives the version of the binary, which differs from that of
+# the package for a pre-release (0.1.0-rc.1 and 0.1.0~rc.1).
+include /usr/share/dpkg/pkg-info.mk
+BINARY_VERSION ?= $(DEB_VERSION_UPSTREAM)
+
+%:
+	dh $@
+
+# The Makefile is for development: don't let debhelper use it.
+override_dh_auto_configure:
+
+override_dh_auto_build:
+	go build -trimpath -ldflags '-s -w -X main.version=$(BINARY_VERSION)' -o debian/build/fbvault ./cmd/fbvault
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	go test ./...
+endif
+
+override_dh_auto_install:
+
+override_dh_auto_clean:
+	rm -rf debian/build debian/.gocache
+
+override_dh_installchangelogs:
+	dh_installchangelogs CHANGELOG.md
+
+# The binary is stripped already, and has no debugging data.
+override_dh_strip:
+
+override_dh_dwz:

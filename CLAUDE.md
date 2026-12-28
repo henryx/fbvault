@@ -24,6 +24,8 @@ flowchart TD
         storage["internal/storage/<br>compressed files with checksums"]
         lock["internal/lock/<br>stanza lock"]
     end
+    docs["docs/<br>man page"]
+    packaging["packaging/<br>RPM and deb packages"]
     subgraph e2e["test/e2e/ (module fbvault/test/e2e)"]
         tests["test/e2e/<br>e2e tests"]
         withservices["cmd/withservices/<br>runs the integration tests with each Firebird"]
@@ -74,6 +76,7 @@ make test-image      # build the container image and run its e2e tests
 make run             # run the binary locally
 make build           # build the binary
 make docker-build IMG=<registry>/fbvault:<tag>
+make test-rpm test-deb # build the packages and test their installation in containers
 make rpm deb         # build the RPM and deb packages of HEAD in containers (packaging/build.sh; PKG_REF for another commit)
 make dist            # pack bin/FBVault for a release into dist/, with the packages of its version if built, and SHA256SUMS
 make release-notes VERSION=X.Y.Z # print the CHANGELOG section of a version
@@ -108,12 +111,13 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
   main module, so `withservices` starts the containers for them and passes `TEST_SQL_DSN`,
   `TEST_SQL_PASSWORD`, `TEST_SPOOL_PATH` and `TEST_SPOOL_LOCAL_PATH`; it runs them once for each Firebird version
 - Tests read their settings from `TEST_*` env vars (`TEST_BIN`; `TEST_IMAGE`, `TEST_IMAGE_VERSION`, `TEST_CONTAINER_TOOL`
-  for the image tests, which skip without `TEST_IMAGE`), never `FBVAULT_*`, so the binary under test doesn't pick them up.
+  for the image tests, which skip without `TEST_IMAGE`; `TEST_RPM_DIR`, `TEST_DEB_DIR`, `TEST_PACKAGE_VERSION` for the
+  package tests, which skip without the folder), never `FBVAULT_*`, so the binary under test doesn't pick them up.
   Without a container engine the tests that need one are skipped, or fail when `TEST_REQUIRE_SERVICES` is set (CI jobs
   `integration`, `e2e-services` and `image`, which use the Docker of the runner); `TEST_NO_SERVICES` skips them always (`make test-e2e-cli`)
 - Mock via interfaces: define the interface in the package that uses it; mock it in tests
 - CI (`.github/workflows/ci.yml`) runs on each push to `main` and each pull request. Its jobs only call `make` targets:
-  `lint`, `test`, `integration`, `e2e-cli`, `e2e-services` and `image`. Pin actions to a commit, with the version in a comment
+  `lint`, `test`, `integration`, `e2e-cli`, `e2e-services`, `image`, `package-rpm` and `package-deb`. Pin actions to a commit, with the version in a comment
 
 ## Logging
 - Use `log/slog` (available since Go 1.21), not `fmt.Println` or `log.Printf`

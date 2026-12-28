@@ -1,0 +1,226 @@
+.\" The test internal/api/man_test.go checks that every command and flag is here.
+.TH FBVAULT 1 "" "FBVault" "User Commands"
+.SH NAME
+fbvault \- back up and restore Firebird databases
+.SH SYNOPSIS
+.B fbvault
+.RI [ "global flags" ]
+.I command
+.RI [ flags ]
+.SH DESCRIPTION
+FBVault makes full and differential backups of Firebird databases with
+.BR nbackup ,
+through the Services API of the server, and keeps them in a repository:
+a folder that only FBVault uses.
+It restores a database from its backup chain.
+.PP
+A
+.I stanza
+is the configuration of one Firebird server, and has a name.
+The server and FBVault exchange files in the
+.IR "spool folder" ,
+which both must be able to read and write.
+.PP
+The output of a command goes to standard output, and logs go to standard error.
+.SH COMMANDS
+.SS backup
+Back up a database.
+.TP
+\fB\-d, \-\-db\fR \fINAME\fR
+The database: an alias in the server's
+.IR databases.conf ,
+or its path on the server.
+Required.
+.TP
+\fB\-t, \-\-type\fR \fBfull\fR|\fBdiff\fR
+The type of backup: the whole database, or what has changed since the last full
+backup.
+The default is
+.BR diff ,
+which makes a full backup if the repository has none.
+.SS restore
+Restore a database from its backup chain to a new database.
+It never overwrites one.
+.TP
+\fB\-d, \-\-db\fR \fINAME\fR
+The database, as it was named in the backup.
+Required.
+.TP
+\fB\-s, \-\-set\fR \fIID\fR
+The backup to restore.
+The default is the latest.
+.TP
+\fB\-t, \-\-target\fR \fIPATH\fR
+Where the server creates the database.
+The default is its original path.
+.TP
+\fB\-f, \-\-list\-files\fR
+Print the files of the backup chain, and restore nothing.
+.SS list
+List the backups in the repository.
+.TP
+\fB\-d, \-\-db\fR \fINAME\fR
+Only the backups of this database.
+.TP
+\fB\-o, \-\-output\fR \fBtext\fR|\fBjson\fR
+The format.
+The default is
+.BR text .
+.SS info
+Show the backup history that Firebird keeps for a database, given as argument,
+and which of those backups are in the repository.
+.TP
+\fB\-o, \-\-output\fR \fBtext\fR|\fBjson\fR
+The format.
+The default is
+.BR text .
+.SS status
+Show the running backup or restore, and the last ones.
+.TP
+\fB\-o, \-\-output\fR \fBtext\fR|\fBjson\fR
+The format.
+The default is
+.BR text .
+.SS cancel
+Cancel the running backup or restore, and wait until it has stopped.
+Firebird can't stop
+.BR nbackup :
+the server ends by itself what it was doing.
+.SS delete
+Delete a backup from the repository.
+.TP
+\fB\-d, \-\-db\fR \fINAME\fR
+The database, as it was named in the backup.
+Required.
+.TP
+\fB\-s, \-\-set\fR \fIID\fR
+The backup to delete.
+Required.
+.TP
+\fB\-c, \-\-cascade\fR
+With a full backup, delete also the differential ones based on it.
+.SS expire
+Delete the backups that
+.B \-\-repo\-retention\-full
+doesn't keep.
+.TP
+\fB\-d, \-\-db\fR \fINAME\fR
+Only the backups of this database.
+.TP
+\fB\-n, \-\-dry\-run\fR
+Print the backups it would delete, and delete nothing.
+.SS stanza\-create
+Check the server and the spool folder, and create the stanza in the repository.
+Run it once, before the first backup.
+.SS version
+Print the version.
+.SS help
+Print the commands, or the flags of the command given as argument.
+.SH GLOBAL FLAGS
+.TP
+\fB\-h, \-\-help\fR
+Print the flags of the command.
+.TP
+\fB\-C, \-\-config\fR \fIFILE\fR
+The configuration file.
+.TP
+\fB\-V, \-\-log\-level\fR \fBdebug\fR|\fBinfo\fR|\fBwarn\fR|\fBerror\fR
+How much to log.
+The default is
+.BR info .
+.TP
+\fB\-N, \-\-stanza\fR \fINAME\fR
+The stanza.
+Required.
+.TP
+\fB\-D, \-\-sql\-dsn\fR \fIUSER\fB@\fIHOST\fR[\fB:\fIPORT\fR]
+The Firebird server.
+Required.
+The default port is 3050.
+.TP
+\fB\-W, \-\-sql\-password\fR \fIPASSWORD\fR
+The password of the Firebird user.
+Other users of the host can see the flags of a command: give it in the
+environment or in the configuration file instead.
+.TP
+\fB\-P, \-\-spool\-path\fR \fIPATH\fR
+The spool folder, as the Firebird server sees it.
+Required.
+.TP
+\fB\-L, \-\-spool\-local\-path\fR \fIPATH\fR
+The spool folder, as FBVault sees it.
+The default is that of
+.BR \-\-spool\-path .
+.TP
+\fB\-Z, \-\-compress\-type\fR \fBzst\fR|\fBgz\fR|\fBnone\fR
+How to compress backups.
+The default is
+.BR zst .
+.TP
+\fB\-X, \-\-lock\-path\fR \fIPATH\fR
+A folder for the lock of the stanza.
+By default it is in the repository.
+.TP
+\fB\-T, \-\-repo\-type\fR \fBlocal\fR
+Where the repository is: only a local folder.
+.TP
+\fB\-R, \-\-repo\-path\fR \fIPATH\fR
+The repository folder.
+The default is
+.IR /var/lib/fbvault .
+.TP
+\fB\-F, \-\-repo\-retention\-full\fR \fIN\fR
+How many full backups of each database
+.B expire
+keeps, with their differential ones.
+.SH ENVIRONMENT
+Each global flag from
+.B \-\-log\-level
+on is a setting, and has a variable: its name in uppercase with underscores,
+after
+.BR FBVAULT_ .
+For example,
+.B FBVAULT_SQL_PASSWORD
+is
+.BR \-\-sql\-password .
+A flag wins over a variable, and a variable over the configuration file.
+.SH FILES
+.TP
+.I /etc/fbvault/fbvault.toml
+The configuration file, in TOML.
+Each stanza has a table, and its repository another one, where the names have no
+prefix
+.BR repo\- :
+.PP
+.RS
+.EX
+[stanza.fb01]
+sql\-dsn = "backup@db.example.com:3050"
+spool\-path = "/srv/firebird/spool"
+
+[stanza.fb01.repo]
+path = "/srv/backup"
+retention\-full = 4
+.EE
+.RE
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+The command failed.
+.TP
+.B 2
+Wrong command line or invalid configuration.
+.SH EXAMPLES
+.EX
+fbvault \-\-stanza fb01 stanza\-create
+fbvault \-\-stanza fb01 backup \-\-db Sales \-\-type full
+fbvault \-\-stanza fb01 restore \-\-db Sales \-\-target /srv/firebird/data/new.fdb
+.EE
+.SH SEE ALSO
+The README, installed with the documentation of the package, describes each
+command in detail:
+.UR https://github.com/henryx/fbvault
+.UE .

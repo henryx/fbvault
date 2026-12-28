@@ -1,0 +1,2 @@
+# yaml is only for the tests: it is not in the binary, so neither is its notice.
+fbvault source: missing-notice-file-for-apache-license [vendor/go.yaml.in/yaml/v3/NOTICE]

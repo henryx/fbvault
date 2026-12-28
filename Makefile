@@ -148,6 +148,19 @@ rpm: ## Build the RPM package of a commit in a Fedora container (dist/packages/r
 deb: ## Build the deb package of a commit in a Debian container (dist/packages/deb)
 	$(PKG_ENV) packaging/build.sh deb
 
+# The tests install the packages in containers, and compare the binary's version
+# with that of PKG_REF.
+PKG_TEST := TEST_PACKAGE_VERSION='$(patsubst v%,%,$(shell git describe --tags --always $(PKG_REF) 2>/dev/null))' \
+	TEST_CONTAINER_TOOL='$(CONTAINER_TOOL)' $(E2E_TEST)
+
+.PHONY: test-rpm
+test-rpm: rpm ## Build the RPM package and test its installation
+	TEST_RPM_DIR='$(abspath $(DIST_DIR)/packages/rpm)' $(PKG_TEST) -run '^TestPackage' .
+
+.PHONY: test-deb
+test-deb: deb ## Build the deb package and test its installation
+	TEST_DEB_DIR='$(abspath $(DIST_DIR)/packages/deb)' $(PKG_TEST) -run '^TestPackage' .
+
 .PHONY: clean
 clean: ## Remove build and test output
 	rm -rf $(BIN_DIR) $(DIST_DIR) coverage.out
