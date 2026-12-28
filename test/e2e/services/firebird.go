@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -42,6 +43,7 @@ type Firebird struct {
 	SpoolLocalPath string // the spool folder, as the tests see it
 
 	container testcontainers.Container
+	aliases   sync.Mutex // protects databases.conf in the container
 }
 
 // DSN returns the server as the setting sql-dsn has it: user@host:port.
@@ -147,10 +149,18 @@ func newSpool(ctx context.Context) (string, error) {
 // alias for it. It returns its path on the server.
 func (f *Firebird) CreateDatabase(ctx context.Context, alias string) (string, error) {
 	path := "/var/lib/firebird/data/" + alias + ".fdb"
+	// Firebird 4 reads databases.conf again only if its time has changed, in
+	// whole seconds: each change must move it, even two in the same second.
 	const script = `set -e
 echo "create database 'localhost:$2' user '$3' password '$4'; create table t (i integer); commit;" |
 	/opt/firebird/bin/isql -q -b
-printf '\n%s = %s\n' "$1" "$2" >> /opt/firebird/databases.conf`
+conf=/opt/firebird/databases.conf
+old=$(stat -c %Y $conf)
+now=$(date +%s)
+printf '\n%s = %s\n' "$1" "$2" >> $conf
+touch -d "@$((now > old ? now : old + 1))" $conf`
+	f.aliases.Lock()
+	defer f.aliases.Unlock()
 	out, err := f.Exec(ctx, "sh", "-c", script, "sh", alias, path, f.User, f.Password)
 	if err != nil {
 		return "", fmt.Errorf("create the database %s: %w: %s", alias, err, out)
