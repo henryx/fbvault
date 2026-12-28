@@ -66,12 +66,12 @@ func TestVersion(t *testing.T) {
 }
 
 func TestHelp(t *testing.T) {
-	commands := []string{"backup", "restore", "list", "info", "stanza-create", "version", "help"}
+	commands := []string{"backup", "restore", "list", "info", "delete", "expire", "stanza-create", "version", "help"}
 	global := []string{
 		"-h, --help", "-C, --config", "-V, --log-level", "-N, --stanza",
 		"-D, --sql-dsn", "-W, --sql-password", "-P, --spool-path",
 		"-L, --spool-local-path", "-Z, --compress-type", "-X, --lock-path",
-		"-T, --repo-type", "-R, --repo-path",
+		"-T, --repo-type", "-R, --repo-path", "-F, --repo-retention-full",
 	}
 	backup := []string{"-d, --db", "-t, --type"}
 	restore := []string{"-d, --db", "-s, --set", "-t, --target", "-f, --list-files"}
@@ -90,6 +90,8 @@ func TestHelp(t *testing.T) {
 		{"restore short flag", []string{"restore", "-h"}, [][]string{global, restore}},
 		{"help list", []string{"help", "list"}, [][]string{global, {"-d, --db", "-o, --output"}}},
 		{"help info", []string{"help", "info"}, [][]string{global, {"<database>", "-o, --output"}}},
+		{"help delete", []string{"help", "delete"}, [][]string{global, {"-d, --db", "-s, --set", "-c, --cascade"}}},
+		{"help expire", []string{"help", "expire"}, [][]string{global, {"-d, --db", "-n, --dry-run"}}},
 		{"help stanza-create", []string{"help", "stanza-create"}, [][]string{global}},
 	}
 	for _, tt := range tests {
@@ -121,6 +123,7 @@ func TestWrongCommandLine(t *testing.T) {
 		{"restore without database", []string{"restore"}, "--db"},
 		{"info without database", []string{"info"}, "<database>"},
 		{"info with a flag for the database", []string{"info", "--db", "Sales"}, "--db"},
+		{"delete without backup", []string{"delete", "--db", "Sales"}, "--set"},
 		{"wrong output", []string{"list", "--output", "xml"}, "--output"},
 		{"wrong backup type", []string{"backup", "--db", "Sales", "--type", "incr"}, "--type"},
 		{"wrong log level", []string{"--log-level", "loud", "version"}, "--log-level"},

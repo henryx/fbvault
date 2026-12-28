@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 
 	"github.com/BurntSushi/toml"
 )
@@ -74,7 +75,7 @@ func parseFile(content, stanzaName string) (map[string]string, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if err := collect(values, repo, path+".repo", map[string]string{"type": repoType, "path": repoPath}); err != nil {
+	if err := collect(values, repo, path+".repo", map[string]string{"type": repoType, "path": repoPath, "retention-full": retentionFull}); err != nil {
 		return nil, err
 	}
 	return values, nil
@@ -108,12 +109,19 @@ func collect(values map[string]string, table map[string]any, path string, known 
 		if !ok {
 			return fmt.Errorf("%sunknown name %q", in, name)
 		}
+		s := all[slices.IndexFunc(all, func(s setting) bool { return s.name == settingName })]
 		value, ok := table[name].(string)
+		if s.number {
+			var n int64
+			if n, ok = table[name].(int64); !ok {
+				return fmt.Errorf("%s%s: must be a number", in, name)
+			}
+			value = strconv.FormatInt(n, 10)
+		}
 		if !ok {
 			return fmt.Errorf("%s%s: must be a string", in, name)
 		}
-		i := slices.IndexFunc(all, func(s setting) bool { return s.name == settingName })
-		if err := all[i].validate(value); err != nil {
+		if err := s.validate(value); err != nil {
 			return fmt.Errorf("%s%s: %w", in, name, err)
 		}
 		values[settingName] = value

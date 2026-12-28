@@ -40,6 +40,7 @@ lock-path = "/file/lock"
 [stanza.fb01.repo]
 type = "local"
 path = "/file/repo"
+retention-full = 4
 [stanza.broken]
 nosuch = 1
 `
@@ -55,7 +56,7 @@ func TestLoadFile(t *testing.T) {
 		SQLPassword: "file-password",
 		SpoolPath:   "/file/spool", SpoolLocalPath: "/file/local",
 		CompressType: "gz", LockPath: "/file/lock",
-		RepoType: "local", RepoPath: "/file/repo",
+		RepoType: "local", RepoPath: "/file/repo", RetentionFull: 4,
 	}, c)
 }
 
@@ -98,6 +99,8 @@ func TestParseFileErrors(t *testing.T) {
 		{"not a string", "[stanza.fb01]\nspool-path = 1", "[stanza.fb01] spool-path: must be a string"},
 		{"empty", "[stanza.fb01]\nspool-path = \"\"", "[stanza.fb01] spool-path: must not be empty"},
 		{"unknown repository type", "[stanza.fb01.repo]\ntype = \"s3\"", `[stanza.fb01.repo] type: must be one of local, not "s3"`},
+		{"no backup to keep", "[stanza.fb01.repo]\nretention-full = 0", `[stanza.fb01.repo] retention-full: must be a number, 1 or more, not "0"`},
+		{"not a number", "[stanza.fb01.repo]\nretention-full = \"4\"", "[stanza.fb01.repo] retention-full: must be a number"},
 		{"unknown name", "nosuch = 1", `unknown name "nosuch"`},
 		{"duplicate name", "log-level = \"info\"\nlog-level = \"warn\"", "line 2 is not valid TOML"},
 	}

@@ -31,6 +31,8 @@ type cli struct {
 	Restore      restoreCmd      `cmd:"" help:"Restore a database from its backup chain, to the latest backup or a chosen one."`
 	List         listCmd         `cmd:"" help:"List the backups in the repository."`
 	Info         infoCmd         `cmd:"" help:"Show the backup history that Firebird keeps for a database."`
+	Delete       deleteCmd       `cmd:"" help:"Delete a backup from the repository."`
+	Expire       expireCmd       `cmd:"" help:"Delete the backups that the retention setting doesn't keep."`
 	StanzaCreate stanzaCreateCmd `cmd:"" help:"Create the stanza of a Firebird server in the repository."`
 	Version      versionCmd      `cmd:"" help:"Print the FBVault version."`
 	Help         helpCmd         `cmd:"" help:"Print the commands, or the flags of one command."`
@@ -39,15 +41,16 @@ type cli struct {
 // settings are the global flags that choose a stanza and replace its settings.
 // Package config checks their values, as it does for the other sources.
 type settings struct {
-	Stanza         string `short:"N" placeholder:"NAME" help:"The stanza: a name for the Firebird server."`
-	SQLDSN         string `name:"sql-dsn" short:"D" placeholder:"USER@HOST[:PORT]" help:"The Firebird server (default port: 3050)."`
-	SQLPassword    string `name:"sql-password" short:"W" placeholder:"PASSWORD" help:"The password of the Firebird user. Other users of the host can see it: prefer the configuration file."`
-	SpoolPath      string `short:"P" placeholder:"PATH" help:"The spool folder, as the Firebird server sees it."`
-	SpoolLocalPath string `short:"L" placeholder:"PATH" help:"The spool folder, as FBVault sees it (default: the one of --spool-path)."`
-	CompressType   string `short:"Z" placeholder:"TYPE" help:"How to compress backups: zst, gz or none (default: ${compress_type_default})."`
-	LockPath       string `short:"X" placeholder:"PATH" help:"A folder for the stanza lock (default: in the repository)."`
-	RepoType       string `short:"T" placeholder:"TYPE" help:"Where the repository is: only local, a folder (default: ${repo_type_default})."`
-	RepoPath       string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default})."`
+	Stanza            string `short:"N" placeholder:"NAME" help:"The stanza: a name for the Firebird server."`
+	SQLDSN            string `name:"sql-dsn" short:"D" placeholder:"USER@HOST[:PORT]" help:"The Firebird server (default port: 3050)."`
+	SQLPassword       string `name:"sql-password" short:"W" placeholder:"PASSWORD" help:"The password of the Firebird user. Other users of the host can see it: prefer the configuration file."`
+	SpoolPath         string `short:"P" placeholder:"PATH" help:"The spool folder, as the Firebird server sees it."`
+	SpoolLocalPath    string `short:"L" placeholder:"PATH" help:"The spool folder, as FBVault sees it (default: the one of --spool-path)."`
+	CompressType      string `short:"Z" placeholder:"TYPE" help:"How to compress backups: zst, gz or none (default: ${compress_type_default})."`
+	LockPath          string `short:"X" placeholder:"PATH" help:"A folder for the stanza lock (default: in the repository)."`
+	RepoType          string `short:"T" placeholder:"TYPE" help:"Where the repository is: only local, a folder (default: ${repo_type_default})."`
+	RepoPath          string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default})."`
+	RepoRetentionFull string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps, with their differential ones (default: all)."`
 }
 
 type backupCmd struct {
@@ -101,6 +104,34 @@ func (i *infoCmd) Run(ctx context.Context, cfg *config.Config, stdout io.Writer)
 		return err
 	}
 	return printHistory(stdout, i.Output, history)
+}
+
+type deleteCmd struct {
+	DB      string `name:"db" short:"d" required:"" placeholder:"NAME" help:"The database, as it was named in the backup."`
+	Set     string `short:"s" required:"" placeholder:"ID" help:"The backup to delete."`
+	Cascade bool   `short:"c" help:"With a full backup, delete also the differential ones based on it."`
+}
+
+// Run is called by kong.
+func (d *deleteCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
+	return job.Delete(ctx, logger, cfg, d.DB, d.Set, d.Cascade)
+}
+
+type expireCmd struct {
+	DB     string `name:"db" short:"d" placeholder:"NAME" help:"Only the backups of this database, as it was named in the backup (default: all)."`
+	DryRun bool   `short:"n" help:"Print the backups it would delete, and delete nothing."`
+}
+
+// Run is called by kong.
+func (e *expireCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
+	if !e.DryRun {
+		return job.Expire(ctx, logger, cfg, e.DB)
+	}
+	backups, err := job.ListExpired(cfg, e.DB)
+	if err != nil {
+		return err
+	}
+	return printBackups(stdout, "text", backups)
 }
 
 type stanzaCreateCmd struct{}

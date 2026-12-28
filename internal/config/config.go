@@ -31,6 +31,7 @@ type Config struct {
 	LockPath       string // empty: in the repository
 	RepoType       string
 	RepoPath       string
+	RetentionFull  int // how many full backups of a database to keep; 0: all
 }
 
 // LogValue returns the settings to log, without the password.
@@ -44,6 +45,7 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("lock-path", c.LockPath),
 		slog.String("repo-type", c.RepoType),
 		slog.String("repo-path", c.RepoPath),
+		slog.Int("repo-retention-full", c.RetentionFull),
 	)
 }
 
@@ -111,6 +113,7 @@ type setting struct {
 	name     string
 	fallback string // the default
 	required bool
+	number   bool               // a number in the file, rather than a string
 	check    func(string) error // nil: any value but an empty one
 }
 
@@ -125,6 +128,7 @@ const (
 	lockPath       = "lock-path"
 	repoType       = "repo-type"
 	repoPath       = "repo-path"
+	retentionFull  = "repo-retention-full"
 )
 
 // settings returns the settings, in the order of the README.
@@ -140,6 +144,7 @@ func settings() []setting {
 		{name: lockPath},
 		{name: repoType, fallback: "local", check: oneOf("local")},
 		{name: repoPath, fallback: "/var/lib/fbvault"},
+		{name: retentionFull, number: true, check: func(s string) error { _, err := parseCount(s); return err }},
 	}
 }
 
@@ -150,6 +155,14 @@ func oneOf(values ...string) func(string) error {
 		}
 		return nil
 	}
+}
+
+func parseCount(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("must be a number, 1 or more, not %q", s)
+	}
+	return n, nil
 }
 
 func checkStanza(s string) error {
@@ -207,6 +220,9 @@ func CheckFlags(flags map[string]string) error {
 	return nil
 }
 
+// ErrMissing means that a command needs a setting that no source has.
+var ErrMissing = errors.New("missing required setting")
+
 // Load reads the settings. The first source that has a setting wins: flags,
 // environment variables, configuration file, default.
 func Load(ctx context.Context, src Sources) (*Config, error) {
@@ -246,7 +262,7 @@ func Load(ctx context.Context, src Sources) (*Config, error) {
 		}
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("missing required settings: %s", strings.Join(missing, ", "))
+		return nil, fmt.Errorf("%w: %s", ErrMissing, strings.Join(missing, ", "))
 	}
 	return build(values)
 }
@@ -272,6 +288,11 @@ func build(values map[string]string) (*Config, error) {
 	var err error
 	if c.SQLDSN, err = parseDSN(values[sqlDSN]); err != nil {
 		return nil, fmt.Errorf("%s: %w", sqlDSN, err)
+	}
+	if count := values[retentionFull]; count != "" {
+		if c.RetentionFull, err = parseCount(count); err != nil {
+			return nil, fmt.Errorf("%s: %w", retentionFull, err)
+		}
 	}
 	return c, nil
 }

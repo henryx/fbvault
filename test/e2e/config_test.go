@@ -29,6 +29,7 @@ lock-path = "/file/lock"
 [stanza.fb01.repo]
 type = "local"
 path = "/file/repo"
+retention-full = 7
 
 [stanza.fb02]
 sql-dsn = "other@db2.example.com"
@@ -66,6 +67,7 @@ func TestSettingPrecedence(t *testing.T) {
 		{"lock-path", "-X", "/flag/lock", "/env/lock", "/file/lock"},
 		{"repo-type", "-T", "local", "local", "local"},
 		{"repo-path", "-R", "/flag/repo", "/env/repo", "/file/repo"},
+		{"repo-retention-full", "-F", "3", "5", "7"},
 	}
 	config := writeConfig(t, validConfig)
 	for _, tt := range tests {
@@ -140,6 +142,8 @@ func TestWrongConfiguration(t *testing.T) {
 		{name: "unknown repo name", config: stanza + "[stanza.fb01.repo]\nrepo-path = \"/r\"\n", args: []string{"-N", "fb01"}, want: []string{"stanza.fb01.repo", "repo-path"}},
 		{name: "wrong value in the file", config: stanza + "compress-type = \"rar\"\n", args: []string{"-N", "fb01"}, want: []string{"compress-type", "rar"}},
 		{name: "wrong value in a variable", config: stanza, env: []string{"FBVAULT_COMPRESS_TYPE=rar"}, args: []string{"-N", "fb01"}, want: []string{"FBVAULT_COMPRESS_TYPE", "rar"}},
+		{name: "no backup to keep", config: stanza, args: []string{"-N", "fb01", "-F", "0"}, want: []string{"--repo-retention-full"}},
+		{name: "retention isn't a number", config: stanza + "[stanza.fb01.repo]\nretention-full = \"4\"\n", args: []string{"-N", "fb01"}, want: []string{"retention-full", "number"}},
 		{name: "wrong type", config: "[stanza.fb01]\nsql-password = [\"s3cret\"]\n", args: []string{"-N", "fb01"}, want: []string{"sql-password"}},
 		{name: "wrong stanza name", config: stanza, args: []string{"-N", "../fb01"}, want: []string{"--stanza"}},
 		{name: "wrong DSN", config: stanza, args: []string{"-N", "fb01", "-D", "db.example.com"}, want: []string{"--sql-dsn"}},

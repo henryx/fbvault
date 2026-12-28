@@ -8,7 +8,7 @@ FBVault is a tool that backs up and restores Firebird databases, inspired from [
 
 - Backs up and restores a Firebird database: full and differential backups, and restores of a backup chain
 - Reports the status of backups and restores, and lists the backups in the repository and the backup history Firebird keeps
-- Cancels running jobs and deletes backups with their history
+- Cancels running jobs, deletes backups, and expires the old ones
 - Reads settings from a TOML configuration file, environment variables and command-line flags
 
 ## Installation
@@ -84,6 +84,8 @@ fbvault [global flags] <command> [flags]
 | `restore` | restores a database from its backup chain, to the latest backup or a chosen one | [Restore](#restore) |
 | `list` | lists the backups in the repository | [List](#list) |
 | `info` | shows the backup history that Firebird keeps for a database | [Info](#info) |
+| `delete` | deletes a backup from the repository | [Delete](#delete) |
+| `expire` | deletes the backups that the retention setting doesn't keep | [Expire](#expire) |
 | `stanza-create` | creates the stanza of a Firebird server in the repository | [Create](#create) |
 | `version` | prints the FBVault version | |
 | `help [command]` | prints the commands, or the flags of one command | |
@@ -154,6 +156,7 @@ A stanza doesn't have to be in the file, if flags and variables give all the set
 | `lock-path` | `-X` | `[stanza.NAME]` | a folder for the [stanza lock](#concurrent-commands) | in the repository |
 | `repo-type` | `-T` | `type` in `[stanza.NAME.repo]` | where the repository is; only `local`, a folder | `local` |
 | `repo-path` | `-R` | `path` in `[stanza.NAME.repo]` | the repository folder; stanzas can share it | `/var/lib/fbvault` |
+| `repo-retention-full` | `-F` | `retention-full` in `[stanza.NAME.repo]` | how many full backups of each database to keep, with their differential ones (see [Expire](#expire)): a number, 1 or more | keep all |
 
 Give `sql-password` as an environment variable, or in a configuration file that only the user running FBVault can read: other users of the host can see the flags of a running command.
 
@@ -258,9 +261,44 @@ Firebird records each run of `nbackup` on a database, whoever made it, in the sy
 
 `TIME` is in UTC. Firebird 3 records the local time of the server without its time zone, so FBVault converts it with the current offset of the server: times from the other side of a daylight saving change are off by an hour. It also writes GUIDs in that table with their bytes in another order; `info` shows them as `list` and later versions do. With `--output json` it prints an array of objects with `number`, `level`, `time`, `guid`, `scn`, `file` (the path the server wrote to) and `backup`, which is `null` for `-`.
 
+### Delete
+
+```text
+$ fbvault --stanza fb01 delete --db Sales --set 20261217-150000F_20261218-150000D
+$ fbvault --stanza fb01 delete --db Sales --set 20261217-150000F --cascade
+```
+
+| Flag | Meaning |
+|---|---|
+| `-d`, `--db NAME` | the database, as it was named in the backup; required |
+| `-s`, `--set ID` | the backup to delete; required |
+| `-c`, `--cascade` | with a full backup, delete also the differential ones based on it |
+
+A differential backup is useless without its full one. Without `--cascade`, deleting a full backup that has differential ones fails, and prints which they are. `delete` doesn't ask for confirmation.
+
+`delete` works only on the repository, and doesn't connect to the server. The backup stays in the history that Firebird keeps, where [`info`](#info) shows it without an ID. After deleting the last full backup made of a database, `diff` needs a new full one.
+
+### Expire
+
+```text
+$ fbvault --stanza fb01 --repo-retention-full 4 expire --dry-run
+$ fbvault --stanza fb01 --repo-retention-full 4 expire
+```
+
+| Flag | Meaning |
+|---|---|
+| `-d`, `--db NAME` | only the backups of this database; default all the databases of the stanza |
+| `-n`, `--dry-run` | print the backups it would delete, as [`list`](#list) does, and delete nothing |
+
+For each database, `expire` keeps the newest full backups, as many as `repo-retention-full` says, and the differential ones based on them. It deletes the others. With one full backup a week and `repo-retention-full = 4`, for example, there are always at least three weeks to go back to. A database that is no longer backed up keeps its last backups.
+
+Only this command deletes old backups: run it after `backup`, for example from the same scheduled job. Without `repo-retention-full` it deletes nothing and ends with exit code `2`.
+
+Like `delete`, it works only on the repository.
+
 ### Concurrent commands
 
-`stanza-create`, `backup` and `restore` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list` and `restore --list-files`, take no lock.
+`stanza-create`, `backup`, `restore`, `delete` and `expire` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list`, `restore --list-files` and `expire --dry-run`, take no lock.
 
 The lock is a locked file in the repository, or in `lock-path` if it is set. The system releases it when the command ends, even after a crash. A lock in `lock-path` protects only from commands that use the same folder.
 

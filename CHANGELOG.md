@@ -20,3 +20,5 @@ and the versions follow [Semantic Versioning](https://semver.org/).
   it needs with `--list-files`.
 - `list` lists the backups in the repository, and `info` shows the backup history that Firebird keeps for a database, both
   as text or JSON.
+- `delete` deletes a backup from the repository, and `expire` the old ones: the setting `repo-retention-full` says how many
+  full backups of each database to keep.

@@ -108,6 +108,12 @@ func readBackups(folder string) ([]Backup, error) {
 		}
 		path := filepath.Join(folder, entry.Name(), infoFile)
 		data, err := os.ReadFile(path) //nolint:gosec // in the repository
+		if errors.Is(err, fs.ErrNotExist) {
+			// Another command may have deleted it since ReadDir.
+			if _, statErr := os.Stat(filepath.Dir(path)); errors.Is(statErr, fs.ErrNotExist) {
+				continue
+			}
+		}
 		if err != nil {
 			return nil, fmt.Errorf("read the backup %s: %w", entry.Name(), err)
 		}
@@ -132,9 +138,8 @@ func readBackups(folder string) ([]Backup, error) {
 func (r *Repo) Add(ctx context.Context, stanza string, b Backup, compressType string, src io.Reader) (_ Backup, err error) {
 	folder := r.databaseFolder(stanza, b.Database)
 	temporary := filepath.Join(folder, newBackup)
-	// A command that crashed may have left one.
-	if err := os.RemoveAll(temporary); err != nil {
-		return Backup{}, fmt.Errorf("delete an incomplete backup: %w", err)
+	if err := cleanFolder(folder); err != nil {
+		return Backup{}, err
 	}
 	if err := os.MkdirAll(temporary, 0o750); err != nil {
 		return Backup{}, fmt.Errorf("store the backup: %w", err)
