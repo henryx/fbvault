@@ -71,7 +71,12 @@ type DSN struct {
 
 // String returns the DSN as user@host:port.
 func (d DSN) String() string {
-	return d.User + "@" + net.JoinHostPort(d.Host, strconv.Itoa(d.Port))
+	return d.User + "@" + d.Address()
+}
+
+// Address returns the server as host:port.
+func (d DSN) Address() string {
+	return net.JoinHostPort(d.Host, strconv.Itoa(d.Port))
 }
 
 // errDSN doesn't have the value, which may hold a password by mistake.

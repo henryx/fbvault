@@ -18,6 +18,10 @@ flowchart TD
         cmd["cmd/fbvault/<br>entry point"]
         api["internal/api/<br>commands and flags"]
         config["internal/config/<br>settings from flags, variables and file"]
+        job["internal/job/<br>what the commands do on a stanza"]
+        firebird["internal/firebird/<br>Services API of the server"]
+        repo["internal/repo/<br>layout of the repository"]
+        lock["internal/lock/<br>stanza lock"]
     end
     subgraph e2e["test/e2e/ (module fbvault/test/e2e)"]
         tests["test/e2e/<br>e2e tests"]
@@ -26,6 +30,11 @@ flowchart TD
     end
     cmd --> api
     api --> config
+    api --> job
+    api --> firebird
+    job --> config
+    job --> repo
+    job --> lock
     tests -.-> services
     withservices -.-> services
 ```

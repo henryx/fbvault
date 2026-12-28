@@ -30,6 +30,20 @@ func fbvault(t *testing.T, args ...string) result {
 // fbvaultEnv is fbvault with the variables env, as NAME=value.
 func fbvaultEnv(t *testing.T, env []string, args ...string) result {
 	t.Helper()
+	cmd := command(t, env, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		require.NoError(t, err)
+	}
+	return result{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
+}
+
+// command returns the command that fbvaultEnv runs.
+func command(t *testing.T, env []string, args ...string) *exec.Cmd {
+	t.Helper()
 	bin := os.Getenv("TEST_BIN")
 	require.NotEmpty(t, bin, "TEST_BIN is not set: run the tests with make")
 
@@ -41,14 +55,7 @@ func fbvaultEnv(t *testing.T, env []string, args ...string) result {
 		}
 	}
 	cmd.Env = append(cmd.Env, env...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		require.NoError(t, err)
-	}
-	return result{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
+	return cmd
 }
 
 func TestVersion(t *testing.T) {

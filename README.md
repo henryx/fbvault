@@ -65,6 +65,11 @@ $ docker run --rm \
 
 The repository is where FBVault keeps backups, organised like a [pgBackRest repository](https://pgbackrest.org/user-guide.html#concept/repository): a folder that only FBVault reads and writes. Firebird never touches it.
 
+| Path in the repository | Contains |
+|---|---|
+| `backup/<stanza>/` | the backups of a stanza |
+| `lock/<stanza>.lock` | the [lock](#concurrent-commands) of a stanza, unless `lock-path` is set |
+
 ## Usage
 
 ```text
@@ -164,7 +169,7 @@ Both the user of the Firebird server and the one running FBVault must read, writ
 $ fbvault --stanza fb01 stanza-create
 ```
 
-It has no flags of its own. It connects to the server, checks that both Firebird and FBVault can use the [spool folder](#spool-folder), and creates the folders of the stanza in the repository. It doesn't save settings there: every command reads them from the configuration file, environment variables and flags.
+It has no flags of its own. It connects to the server, checks that both Firebird and FBVault can use the [spool folder](#spool-folder), and creates the folders of the stanza in the repository. For the check, the server restores a file of one page in the spool folder, which FBVault then deletes; it touches no database. It doesn't save settings there: every command reads them from the configuration file, environment variables and flags.
 
 Running it again repeats the checks and keeps the backups, which is useful after changing the settings.
 

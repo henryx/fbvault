@@ -1,11 +1,17 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/alecthomas/kong"
+
+	"fbvault/internal/config"
+	"fbvault/internal/firebird"
+	"fbvault/internal/job"
 )
 
 var (
@@ -66,7 +72,10 @@ func (*restoreCmd) Run() error { return errNotImplemented }
 type stanzaCreateCmd struct{}
 
 // Run is called by kong.
-func (*stanzaCreateCmd) Run() error { return errNotImplemented }
+func (*stanzaCreateCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
+	server := firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword))
+	return job.CreateStanza(ctx, logger, cfg, server)
+}
 
 type versionCmd struct{}
 

@@ -1,0 +1,106 @@
+package job
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"fbvault/internal/config"
+	"fbvault/internal/lock"
+)
+
+// fakeServer has the spool folder at the same path as the tests.
+type fakeServer struct {
+	versionErr error
+	restore    func(database, backup string) error
+}
+
+func (f fakeServer) Version(context.Context) (string, error) { return "test", f.versionErr }
+
+func (f fakeServer) Restore(_ context.Context, database string, backups ...string) error {
+	return f.restore(database, backups[0])
+}
+
+func copyBackup(database, backup string) error {
+	data, err := os.ReadFile(backup)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(database, data, 0o600)
+}
+
+func testConfig(t *testing.T) *config.Config {
+	t.Helper()
+	spool := t.TempDir()
+	return &config.Config{Stanza: "fb01", SpoolPath: spool, SpoolLocalPath: spool, RepoPath: t.TempDir()}
+}
+
+func TestCreateStanza(t *testing.T) {
+	errServer := errors.New("server error")
+	tests := []struct {
+		name   string
+		server fakeServer
+		want   string // the error
+	}{
+		{"right", fakeServer{restore: copyBackup}, ""},
+		{"no server", fakeServer{versionErr: errServer}, "server error"},
+		{"server can't read", fakeServer{restore: func(string, string) error { return errServer }}, "server error"},
+		{"server fails after writing", fakeServer{restore: func(database, backup string) error {
+			return errors.Join(copyBackup(database, backup), errServer)
+		}}, "server error"},
+		{"file missing here", fakeServer{restore: func(string, string) error { return nil }}, "spool-local-path"},
+		{"wrong file", fakeServer{restore: func(database, _ string) error {
+			return os.WriteFile(database, []byte("other"), 0o600)
+		}}, "wrong file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := testConfig(t)
+			folder := filepath.Join(cfg.RepoPath, "backup", "fb01")
+			err := CreateStanza(t.Context(), slog.New(slog.DiscardHandler), cfg, tt.server)
+			if tt.want == "" {
+				require.NoError(t, err)
+				assert.DirExists(t, folder)
+			} else {
+				require.ErrorContains(t, err, tt.want)
+				assert.NoDirExists(t, folder)
+			}
+			left, err := os.ReadDir(cfg.SpoolLocalPath)
+			require.NoError(t, err)
+			assert.Empty(t, left)
+
+			held, err := lock.Acquire(filepath.Join(cfg.RepoPath, "lock", "fb01.lock"))
+			require.NoError(t, err, "the lock is released")
+			assert.NoError(t, held.Release())
+		})
+	}
+}
+
+func TestCreateStanzaLocked(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.LockPath = t.TempDir()
+	held, err := lock.Acquire(filepath.Join(cfg.LockPath, "fb01.lock"))
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, held.Release()) }()
+
+	err = CreateStanza(t.Context(), slog.New(slog.DiscardHandler), cfg, fakeServer{restore: copyBackup})
+	assert.ErrorIs(t, err, lock.ErrLocked)
+}
+
+func TestServerPath(t *testing.T) {
+	for folder, want := range map[string]string{
+		"/srv/spool":  "/srv/spool/a.nbk",
+		"/srv/spool/": "/srv/spool/a.nbk",
+		`D:\spool`:    `D:\spool\a.nbk`,
+		`D:\spool\`:   `D:\spool\a.nbk`,
+		"D:/spool":    "D:/spool/a.nbk",
+	} {
+		assert.Equal(t, want, spool{server: folder}.serverPath("a.nbk"))
+	}
+}
