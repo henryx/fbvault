@@ -68,6 +68,21 @@ func printHistory(stdout io.Writer, output string, history []job.HistoryEntry) e
 	})
 }
 
+// printJobs prints jobs; now is for the duration of the running one.
+func printJobs(stdout io.Writer, output string, jobs []repo.Job, now time.Time) error {
+	header := []string{"STARTED", "COMMAND", "DATABASE", "STATE", "DURATION", "MESSAGE"}
+	return printItems(stdout, output, jobs, header, func(j repo.Job) []string {
+		duration := "-" // when it was interrupted is unknown
+		if j.Ended != nil {
+			duration = j.Ended.Sub(j.Started).String()
+		} else if j.State == repo.Running {
+			duration = now.Sub(j.Started).Truncate(time.Second).String()
+		}
+		message := strings.ReplaceAll(j.Message, "\n", "; ")
+		return []string{j.Started.Format(time.RFC3339), j.Command, j.Database, j.State, duration, message}
+	})
+}
+
 // formatSize formats a number of bytes with a binary unit, and a decimal if it
 // is less than 10.
 func formatSize(bytes int64) string {

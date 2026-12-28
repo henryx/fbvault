@@ -1,0 +1,134 @@
+package job
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"fbvault/internal/config"
+	"fbvault/internal/repo"
+)
+
+// cancelPoll is how often a job looks for a request to cancel it, and Cancel
+// for the end of the job.
+const cancelPoll = 500 * time.Millisecond
+
+// tracker records in the repository what a job is doing.
+type tracker struct {
+	job    *repo.RunningJob
+	logger *slog.Logger
+}
+
+// step records what the job starts to do.
+func (t *tracker) step(message string) error {
+	t.logger.Debug(message)
+	return t.job.Step(message)
+}
+
+// track runs a job and records it in the repository, for status and cancel. It
+// cancels the context of do if cancel asks to. The caller must have the lock of
+// the stanza.
+func track(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, command, database string, do func(context.Context, *tracker) error) error {
+	running, err := repository.StartJob(ctx, cfg.Stanza, command, database)
+	if err != nil {
+		return err
+	}
+	jobCtx, cancel := context.WithCancel(ctx)
+	watched := make(chan struct{})
+	// It ends when jobCtx does, at the latest after do.
+	go func() {
+		defer close(watched)
+		watchCancel(jobCtx, cancel, logger, running)
+	}()
+	err = do(jobCtx, &tracker{job: running, logger: logger})
+	cancelled := err != nil && jobCtx.Err() != nil
+	cancel()
+	<-watched
+
+	state, message := repo.Completed, ""
+	switch {
+	case cancelled:
+		state, message = repo.Cancelled, running.Message()
+		err = fmt.Errorf("cancelled (%s): %w", message, err)
+	case err != nil:
+		state, message = repo.Failed, err.Error()
+	default:
+		message = running.Message()
+	}
+	return errors.Join(err, running.Finish(state, message))
+}
+
+// watchCancel calls cancel when someone asks to cancel a job. It returns then,
+// or when ctx is done.
+func watchCancel(ctx context.Context, cancel context.CancelFunc, logger *slog.Logger, running *repo.RunningJob) {
+	ticker := time.NewTicker(cancelPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		requested, err := running.CancelRequested()
+		if err != nil {
+			// The job is more important: go on, and try again.
+			logger.Warn("can't tell whether to cancel the job", "error", err)
+		}
+		if requested {
+			logger.Info("cancelling the job")
+			cancel()
+			return
+		}
+	}
+}
+
+// Status returns the last backups and restores of a stanza, the newest first.
+// It takes no lock and doesn't use the server.
+func Status(cfg *config.Config) ([]repo.Job, error) {
+	repository := repo.New(cfg.RepoPath)
+	if err := requireStanza(cfg, repository); err != nil {
+		return nil, err
+	}
+	return repository.Jobs(cfg.Stanza)
+}
+
+// Cancel asks the running backup or restore of a stanza to stop, and waits
+// until it ends. It fails if none is running, or if the job ended in another
+// way.
+func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
+	jobs, err := Status(cfg)
+	if err != nil {
+		return err
+	}
+	if len(jobs) == 0 || jobs[0].State != repo.Running {
+		return fmt.Errorf("no backup or restore of the stanza %s is running", cfg.Stanza)
+	}
+	target := jobs[0]
+	repository := repo.New(cfg.RepoPath)
+	if err := repository.RequestCancel(cfg.Stanza, target); err != nil {
+		return err
+	}
+	logger.Info("cancelling", "command", target.Command, "database", target.Database, "host", target.Host, "pid", target.PID)
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for the end of the job: %w", ctx.Err())
+		case <-time.After(cancelPoll / 5):
+		}
+		if jobs, err = repository.Jobs(cfg.Stanza); err != nil {
+			return err
+		}
+		for _, j := range jobs {
+			if !j.Same(target) || j.State == repo.Running {
+				continue
+			}
+			if j.State != repo.Cancelled {
+				return fmt.Errorf("the %s of %s ended before it was cancelled: %s: %s", j.Command, j.Database, j.State, j.Message)
+			}
+			logger.Info("cancelled", "command", j.Command, "database", j.Database)
+			return nil
+		}
+	}
+}

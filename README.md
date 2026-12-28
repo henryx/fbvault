@@ -68,6 +68,7 @@ The repository is where FBVault keeps backups, organised like a [pgBackRest repo
 | Path in the repository | Contains |
 |---|---|
 | `backup/<stanza>/<database>/<ID>/` | a [backup](#backup): `backup.json` describes it, with its checksum, and `database.nbk` is its data, with the extension `.zst` or `.gz` if compressed |
+| `job/<stanza>/` | the last [backups and restores](#status) that ran on a stanza |
 | `lock/<stanza>.lock` | the [lock](#concurrent-commands) of a stanza, unless `lock-path` is set |
 
 `<database>` is the name given with `--db`, where characters other than letters, digits, `_`, `-` and `.` become `%XX`. An alias and the path of the same database are two names, with separate backups: always use the same one.
@@ -84,6 +85,8 @@ fbvault [global flags] <command> [flags]
 | `restore` | restores a database from its backup chain, to the latest backup or a chosen one | [Restore](#restore) |
 | `list` | lists the backups in the repository | [List](#list) |
 | `info` | shows the backup history that Firebird keeps for a database | [Info](#info) |
+| `status` | shows the running backup or restore, and the last ones | [Status](#status) |
+| `cancel` | cancels the running backup or restore | [Cancel](#cancel) |
 | `delete` | deletes a backup from the repository | [Delete](#delete) |
 | `expire` | deletes the backups that the retention setting doesn't keep | [Expire](#expire) |
 | `stanza-create` | creates the stanza of a Firebird server in the repository | [Create](#create) |
@@ -261,6 +264,45 @@ Firebird records each run of `nbackup` on a database, whoever made it, in the sy
 
 `TIME` is in UTC. Firebird 3 records the local time of the server without its time zone, so FBVault converts it with the current offset of the server: times from the other side of a daylight saving change are off by an hour. It also writes GUIDs in that table with their bytes in another order; `info` shows them as `list` and later versions do. With `--output json` it prints an array of objects with `number`, `level`, `time`, `guid`, `scn`, `file` (the path the server wrote to) and `backup`, which is `null` for `-`.
 
+### Status
+
+```text
+$ fbvault --stanza fb01 status
+STARTED               COMMAND  DATABASE  STATE      DURATION  MESSAGE
+2026-12-18T15:00:00Z  backup   Sales     running    2m10s     the server is making the backup
+2026-12-17T18:30:00Z  restore  Sales     cancelled  41s       copying the backup to the spool folder
+2026-12-17T15:00:00Z  backup   Sales     completed  42s       20261217-150000F
+```
+
+| Flag | Meaning |
+|---|---|
+| `-o`, `--output text\|json` | the format; default `text` |
+
+`status` shows the backups and restores of the stanza, the newest first: the running one, if any, and the last ones that ended. The repository keeps the last 20. `STATE` is one of:
+
+| State | Meaning | `MESSAGE` |
+|---|---|---|
+| `running` | it is running now | what it is doing |
+| `completed` | it succeeded | the ID of the backup made or restored |
+| `failed` | it failed | the error |
+| `cancelled` | `cancel`, Ctrl-C or the signal `SIGTERM` stopped it | what it was doing |
+| `interrupted` | its process died, for example because it was killed or the host restarted | what it was doing |
+
+`status` reads only the repository: it doesn't connect to the server and takes no lock. With `--output json` it prints an array of objects with `command`, `database`, `state`, `started`, `ended` (`null` if it is running or was interrupted), `message`, `backup` (the ID, or `null`), and `host` and `pid` of its process.
+
+### Cancel
+
+```text
+$ fbvault --stanza fb01 cancel
+```
+
+It has no flags of its own. It asks the running backup or restore of the stanza to stop, waits until it has, and fails if none is running or if it ends by itself first. It works through the repository, so it can run on another host or in another container. The cancelled command deletes its files from the spool folder, stores nothing in the repository, and ends with exit code `1`. Ctrl-C does the same.
+
+Firebird has no way to stop `nbackup`, so if the server is already working, it goes on by itself to the end:
+
+- **Backup:** the database stays online and nothing is left behind, but until the server has finished another backup of that database fails. Firebird also records the backup in its history: after cancelling a full one, `diff` fails and asks for a new full backup.
+- **Restore:** the server can leave a database at the target, complete or not. Wait until the server has finished, then delete it.
+
 ### Delete
 
 ```text
@@ -298,7 +340,7 @@ Like `delete`, it works only on the repository.
 
 ### Concurrent commands
 
-`stanza-create`, `backup`, `restore`, `delete` and `expire` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list`, `restore --list-files` and `expire --dry-run`, take no lock.
+`stanza-create`, `backup`, `restore`, `delete` and `expire` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list`, `status`, `restore --list-files` and `expire --dry-run`, take no lock.
 
 The lock is a locked file in the repository, or in `lock-path` if it is set. The system releases it when the command ends, even after a crash. A lock in `lock-path` protects only from commands that use the same folder.
 

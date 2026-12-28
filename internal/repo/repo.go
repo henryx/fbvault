@@ -2,6 +2,7 @@
 //
 //	backup/<stanza>/<database>/<ID>/  a backup: backup.json describes it, and
 //	                                  database.nbk (.zst, .gz) is its data
+//	job/<stanza>/                     the last jobs, a JSON file for each
 //	lock/<stanza>.lock                the lock of a stanza, unless it is elsewhere
 package repo
 

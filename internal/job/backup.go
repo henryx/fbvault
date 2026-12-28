@@ -29,6 +29,13 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 	if err := requireStanza(cfg, repository); err != nil {
 		return err
 	}
+	return track(ctx, logger, cfg, repository, "backup", database, func(ctx context.Context, t *tracker) error {
+		return backup(ctx, t, cfg, repository, server, database, backupType)
+	})
+}
+
+func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, server Server, database, backupType string) (err error) {
+	logger := t.logger
 	backups, err := repository.Backups(cfg.Stanza, database)
 	if err != nil {
 		return err
@@ -36,6 +43,9 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 	if backupType == repo.Diff && !slices.ContainsFunc(backups, isFull) {
 		logger.Warn("no full backup in the repository: making one instead of a differential one", "database", database)
 		backupType = repo.Full
+	}
+	if err := t.step("connecting to the server"); err != nil {
+		return err
 	}
 	version, err := server.Version(ctx)
 	if err != nil {
@@ -58,7 +68,13 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 	if backupType == repo.Diff {
 		level = 1
 	}
+	if err := t.step("the server is making the backup"); err != nil {
+		return err
+	}
 	if err := server.Backup(ctx, database, shared.serverPath(name), level); err != nil {
+		return err
+	}
+	if err := t.step("storing the backup in the repository"); err != nil {
 		return err
 	}
 	b, err = store(ctx, cfg, repository, b, backups, shared.localPath(name))
@@ -66,7 +82,8 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 		return err
 	}
 	logger.Info("backup completed", "database", database, "id", b.ID, "type", b.Type, "size", b.Size, "stored-size", b.StoredSize)
-	return nil
+	t.job.SetBackup(b.ID)
+	return t.step(b.ID)
 }
 
 // store stores the file that the server made for the backup b. backups are

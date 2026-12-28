@@ -5,6 +5,7 @@ package lock
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -30,13 +31,7 @@ func Acquire(path string) (*Lock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the lock file: %w", err)
 	}
-	for {
-		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) //nolint:gosec // a descriptor fits an int
-		if !errors.Is(err, syscall.EINTR) {
-			break
-		}
-	}
-	if err != nil {
+	if err := flock(file, syscall.LOCK_EX); err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			err = ErrLocked
 		} else {
@@ -54,4 +49,36 @@ func (l *Lock) Release() error {
 		return fmt.Errorf("release the lock: %w", err)
 	}
 	return nil
+}
+
+// Held tells whether a process has the lock of the file at path. For a moment
+// it keeps others from acquiring it, so don't use it on a lock whose owners
+// don't expect that.
+func Held(path string) (_ bool, err error) {
+	file, err := os.Open(path) //nolint:gosec // the path is a setting
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("open the lock file: %w", err)
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	err = flock(file, syscall.LOCK_SH)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check the lock %s: %w", path, err)
+	}
+	return false, nil
+}
+
+// flock locks a file without waiting.
+func flock(file *os.File, how int) error {
+	for {
+		err := syscall.Flock(int(file.Fd()), how|syscall.LOCK_NB) //nolint:gosec // a descriptor fits an int
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
 }

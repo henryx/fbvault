@@ -23,8 +23,23 @@ func Restore(ctx context.Context, logger *slog.Logger, cfg *config.Config, serve
 	}
 	defer func() { err = errors.Join(err, held.Release()) }()
 
-	chain, err := findChain(cfg, repository, database, id)
+	if err := requireStanza(cfg, repository); err != nil {
+		return err
+	}
+	return track(ctx, logger, cfg, repository, "restore", database, func(ctx context.Context, t *tracker) error {
+		return restore(ctx, t, cfg, repository, server, database, id, target)
+	})
+}
+
+func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, server Server, database, id, target string) (err error) {
+	logger := t.logger
+	chain, err := repository.Chain(cfg.Stanza, database, id)
 	if err != nil {
+		return err
+	}
+	last := chain[len(chain)-1]
+	t.job.SetBackup(last.ID)
+	if err := t.step("connecting to the server"); err != nil {
 		return err
 	}
 	// Copying a large backup is for nothing if the server can't be reached.
@@ -38,9 +53,11 @@ func Restore(ctx context.Context, logger *slog.Logger, cfg *config.Config, serve
 	if target == "" {
 		target = database
 	}
-	last := chain[len(chain)-1]
 	logger.Info("restore started", "database", database, "id", last.ID, "target", target)
 
+	if err := t.step("copying the backup to the spool folder"); err != nil {
+		return err
+	}
 	files := make([]string, 0, len(chain))
 	for _, b := range chain {
 		name := shared.newName(".nbk")
@@ -50,18 +67,24 @@ func Restore(ctx context.Context, logger *slog.Logger, cfg *config.Config, serve
 		}
 		files = append(files, shared.serverPath(name))
 	}
+	if err := t.step("the server is restoring the backup"); err != nil {
+		return err
+	}
 	if err := server.Restore(ctx, target, files...); err != nil {
 		return err
 	}
 	logger.Info("restore completed", "database", database, "id", last.ID, "target", target)
-	return nil
+	return t.step(last.ID)
 }
 
 // ListFiles prints the files that Restore would read, one for each line and in
 // order. It takes no lock and doesn't use the server.
 func ListFiles(cfg *config.Config, stdout io.Writer, database, id string) error {
 	repository := repo.New(cfg.RepoPath)
-	chain, err := findChain(cfg, repository, database, id)
+	if err := requireStanza(cfg, repository); err != nil {
+		return err
+	}
+	chain, err := repository.Chain(cfg.Stanza, database, id)
 	if err != nil {
 		return err
 	}
@@ -71,13 +94,6 @@ func ListFiles(cfg *config.Config, stdout io.Writer, database, id string) error 
 		}
 	}
 	return nil
-}
-
-func findChain(cfg *config.Config, repository *repo.Repo, database, id string) ([]repo.Backup, error) {
-	if err := requireStanza(cfg, repository); err != nil {
-		return nil, err
-	}
-	return repository.Chain(cfg.Stanza, database, id)
 }
 
 func copyToSpool(ctx context.Context, cfg *config.Config, repository *repo.Repo, b repo.Backup, path string) (err error) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/alecthomas/kong"
 
@@ -31,6 +32,8 @@ type cli struct {
 	Restore      restoreCmd      `cmd:"" help:"Restore a database from its backup chain, to the latest backup or a chosen one."`
 	List         listCmd         `cmd:"" help:"List the backups in the repository."`
 	Info         infoCmd         `cmd:"" help:"Show the backup history that Firebird keeps for a database."`
+	Status       statusCmd       `cmd:"" help:"Show the running backup or restore, and the last ones."`
+	Cancel       cancelCmd       `cmd:"" help:"Cancel the running backup or restore."`
 	Delete       deleteCmd       `cmd:"" help:"Delete a backup from the repository."`
 	Expire       expireCmd       `cmd:"" help:"Delete the backups that the retention setting doesn't keep."`
 	StanzaCreate stanzaCreateCmd `cmd:"" help:"Create the stanza of a Firebird server in the repository."`
@@ -104,6 +107,26 @@ func (i *infoCmd) Run(ctx context.Context, cfg *config.Config, stdout io.Writer)
 		return err
 	}
 	return printHistory(stdout, i.Output, history)
+}
+
+type statusCmd struct {
+	outputFlag
+}
+
+// Run is called by kong.
+func (s *statusCmd) Run(cfg *config.Config, stdout io.Writer) error {
+	jobs, err := job.Status(cfg)
+	if err != nil {
+		return err
+	}
+	return printJobs(stdout, s.Output, jobs, time.Now())
+}
+
+type cancelCmd struct{}
+
+// Run is called by kong.
+func (*cancelCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
+	return job.Cancel(ctx, logger, cfg)
 }
 
 type deleteCmd struct {

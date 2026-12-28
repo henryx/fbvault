@@ -22,3 +22,5 @@ and the versions follow [Semantic Versioning](https://semver.org/).
   as text or JSON.
 - `delete` deletes a backup from the repository, and `expire` the old ones: the setting `repo-retention-full` says how many
   full backups of each database to keep.
+- `status` shows the running backup or restore of a stanza and the last ones, as text or JSON, and `cancel` cancels the
+  running one.

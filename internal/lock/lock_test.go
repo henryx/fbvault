@@ -8,6 +8,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestHeld(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.lock")
+	check := func(want bool) {
+		t.Helper()
+		held, err := Held(path)
+		require.NoError(t, err)
+		assert.Equal(t, want, held)
+	}
+	check(false)
+	l, err := Acquire(path)
+	require.NoError(t, err)
+	check(true)
+	require.NoError(t, l.Release())
+	check(false)
+}
+
 func TestLock(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lock")
 	first, err := Acquire(filepath.Join(dir, "fb01.lock"))

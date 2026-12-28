@@ -69,3 +69,25 @@ func TestPrintHistory(t *testing.T) {
 		{"number": 1, "level": 0, "time": "2026-12-17T15:00:01Z", "guid": "{a}", "scn": 3, "file": "/s/a", "backup": "20261217-150000F"},
 		{"number": 2, "level": 1, "time": "2026-12-17T15:00:01Z", "guid": "{b}", "scn": 0, "file": "", "backup": null}]`, out.String())
 }
+
+func TestPrintJobs(t *testing.T) {
+	started := time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
+	ended := started.Add(41 * time.Second)
+	id := "20261217-150000F"
+	jobs := []repo.Job{
+		{Command: "backup", Database: "Sales", State: repo.Running, Started: started, Message: "storing", Host: "h", PID: 7},
+		{Command: "restore", Database: "Sales", State: repo.Failed, Started: started, Ended: &ended, Message: "one\ntwo", Backup: &id},
+		{Command: "backup", Database: "Sales", State: repo.Interrupted, Started: started, Message: "storing"},
+	}
+	var out bytes.Buffer
+	require.NoError(t, printJobs(&out, "text", jobs, started.Add(130*time.Second+time.Millisecond)))
+	assert.Equal(t, `STARTED               COMMAND  DATABASE  STATE        DURATION  MESSAGE
+2026-12-18T15:00:00Z  backup   Sales     running      2m10s     storing
+2026-12-18T15:00:00Z  restore  Sales     failed       41s       one; two
+2026-12-18T15:00:00Z  backup   Sales     interrupted  -         storing
+`, out.String())
+	out.Reset()
+	require.NoError(t, printJobs(&out, "json", jobs[:1], started))
+	assert.JSONEq(t, `[{"command": "backup", "database": "Sales", "state": "running", "started": "2026-12-18T15:00:00Z",
+		"ended": null, "message": "storing", "backup": null, "host": "h", "pid": 7}]`, out.String())
+}
