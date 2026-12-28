@@ -1,7 +1,8 @@
 // Package repo keeps the backups in the repository, a folder with this layout:
 //
-//	backup/<stanza>/    the backups of a stanza
-//	lock/<stanza>.lock  the lock of a stanza, unless it is elsewhere
+//	backup/<stanza>/<database>/<ID>/  a backup: backup.json describes it, and
+//	                                  database.nbk (.zst, .gz) is its data
+//	lock/<stanza>.lock                the lock of a stanza, unless it is elsewhere
 package repo
 
 import (
@@ -28,7 +29,7 @@ func (r *Repo) LockFolder() string {
 // CreateStanza creates the folders of a stanza. It keeps what they have if they
 // exist.
 func (r *Repo) CreateStanza(stanza string) error {
-	if err := os.MkdirAll(filepath.Join(r.path, "backup", stanza), 0o750); err != nil {
+	if err := os.MkdirAll(r.stanzaFolder(stanza), 0o750); err != nil {
 		return fmt.Errorf("create the stanza in the repository: %w", err)
 	}
 	return nil

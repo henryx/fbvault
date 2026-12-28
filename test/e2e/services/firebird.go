@@ -142,3 +142,30 @@ func newSpool(ctx context.Context) (string, error) {
 	}
 	return dir, nil
 }
+
+// CreateDatabase creates a database with an empty table T (I integer), and an
+// alias for it. It returns its path on the server.
+func (f *Firebird) CreateDatabase(ctx context.Context, alias string) (string, error) {
+	path := "/var/lib/firebird/data/" + alias + ".fdb"
+	const script = `set -e
+echo "create database 'localhost:$2' user '$3' password '$4'; create table t (i integer); commit;" |
+	/opt/firebird/bin/isql -q -b
+printf '\n%s = %s\n' "$1" "$2" >> /opt/firebird/databases.conf`
+	out, err := f.Exec(ctx, "sh", "-c", script, "sh", alias, path, f.User, f.Password)
+	if err != nil {
+		return "", fmt.Errorf("create the database %s: %w: %s", alias, err, out)
+	}
+	return path, nil
+}
+
+// SQL runs statements on a database, an alias or a path on the server, and
+// returns the output of isql.
+func (f *Firebird) SQL(ctx context.Context, database, statements string) (string, error) {
+	out, err := f.Exec(ctx, "sh", "-c",
+		`echo "$1" | /opt/firebird/bin/isql -q -b -user "$2" -password "$3" "localhost:$4"`,
+		"sh", statements, f.User, f.Password, database)
+	if err != nil {
+		return "", fmt.Errorf("run SQL on %s: %w: %s", database, err, out)
+	}
+	return out, nil
+}

@@ -67,8 +67,10 @@ The repository is where FBVault keeps backups, organised like a [pgBackRest repo
 
 | Path in the repository | Contains |
 |---|---|
-| `backup/<stanza>/` | the backups of a stanza |
+| `backup/<stanza>/<database>/<ID>/` | a [backup](#backup): `backup.json` describes it, with its checksum, and `database.nbk` is its data, with the extension `.zst` or `.gz` if compressed |
 | `lock/<stanza>.lock` | the [lock](#concurrent-commands) of a stanza, unless `lock-path` is set |
+
+`<database>` is the name given with `--db`, where characters other than letters, digits, `_`, `-` and `.` become `%XX`. An alias and the path of the same database are two names, with separate backups: always use the same one.
 
 ## Usage
 

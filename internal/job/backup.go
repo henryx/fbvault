@@ -1,0 +1,146 @@
+package job
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"fbvault/internal/config"
+	"fbvault/internal/firebird"
+	"fbvault/internal/repo"
+)
+
+// Backup backs up a database, an alias or a path on the server, and stores the
+// backup in the repository. backupType is repo.Full or repo.Diff; without a
+// full backup, a differential one becomes full.
+func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server Server, database, backupType string) (err error) {
+	repository := repo.New(cfg.RepoPath)
+	held, err := lockStanza(cfg, repository)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, held.Release()) }()
+
+	if err := requireStanza(cfg, repository); err != nil {
+		return err
+	}
+	backups, err := repository.Backups(cfg.Stanza, database)
+	if err != nil {
+		return err
+	}
+	if backupType == repo.Diff && !slices.ContainsFunc(backups, isFull) {
+		logger.Warn("no full backup in the repository: making one instead of a differential one", "database", database)
+		backupType = repo.Full
+	}
+	version, err := server.Version(ctx)
+	if err != nil {
+		return err
+	}
+	shared := newSpool(cfg)
+	if err := shared.clean(logger); err != nil {
+		return err
+	}
+	start, err := startTime(ctx, backups)
+	if err != nil {
+		return err
+	}
+	b := repo.Backup{Type: backupType, Database: database, Server: version, Start: start}
+
+	logger.Info("backup started", "database", database, "type", backupType)
+	name := shared.newName(".nbk")
+	defer func() { err = errors.Join(err, shared.remove(name)) }()
+	level := 0
+	if backupType == repo.Diff {
+		level = 1
+	}
+	if err := server.Backup(ctx, database, shared.serverPath(name), level); err != nil {
+		return err
+	}
+	b, err = store(ctx, cfg, repository, b, backups, shared.localPath(name))
+	if err != nil {
+		return err
+	}
+	logger.Info("backup completed", "database", database, "id", b.ID, "type", b.Type, "size", b.Size, "stored-size", b.StoredSize)
+	return nil
+}
+
+// store stores the file that the server made for the backup b. backups are
+// those the repository has.
+func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b repo.Backup, backups []repo.Backup, path string) (_ repo.Backup, err error) {
+	file, err := os.Open(path) //nolint:gosec // in the spool folder
+	if err != nil {
+		return b, fmt.Errorf("read the backup in the spool folder (spool-local-path): %w", err)
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	header, err := firebird.ReadBackupHeader(file)
+	if err != nil {
+		return b, fmt.Errorf("the backup that the server made: %w", err)
+	}
+
+	b.GUID = header.GUID
+	if b.Type == repo.Diff {
+		i := slices.IndexFunc(backups, func(full repo.Backup) bool { return isFull(full) && full.GUID == header.BasedOn })
+		if header.BasedOn == "" || i < 0 {
+			return b, fmt.Errorf("the last full backup of %s is not in the repository, so a differential one can't be restored: make a new one with --type full", b.Database)
+		}
+		b.BasedOn = backups[i].ID
+	}
+	b.ID = repo.NewID(b.Start, b.BasedOn)
+	return repository.Add(ctx, cfg.Stanza, b, cfg.CompressType, file)
+}
+
+func isFull(b repo.Backup) bool { return b.Type == repo.Full }
+
+func requireStanza(cfg *config.Config, repository *repo.Repo) error {
+	exists, err := repository.StanzaExists(cfg.Stanza)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return fmt.Errorf("the stanza %s is not in the repository %s: run stanza-create", cfg.Stanza, cfg.RepoPath)
+	}
+	return nil
+}
+
+// startTime returns the current time, to the second. The IDs of the backups
+// have it, so if one started in this second it waits for the next.
+func startTime(ctx context.Context, backups []repo.Backup) (time.Time, error) {
+	for {
+		now := time.Now().UTC()
+		start := now.Truncate(time.Second)
+		if !slices.ContainsFunc(backups, func(b repo.Backup) bool { return b.Start.Equal(start) }) {
+			return start, nil
+		}
+		select {
+		case <-ctx.Done():
+			return time.Time{}, fmt.Errorf("start the backup: %w", ctx.Err())
+		case <-time.After(start.Add(time.Second).Sub(now)):
+		}
+	}
+}
+
+// clean deletes the files that a command of the stanza left in the spool folder
+// because it was killed. The caller must have the lock of the stanza.
+func (s spool) clean(logger *slog.Logger) error {
+	entries, err := os.ReadDir(s.local)
+	if err != nil {
+		return fmt.Errorf("read the spool folder (spool-local-path): %w", err)
+	}
+	for _, entry := range entries {
+		token, ok := strings.CutPrefix(entry.Name(), s.prefix)
+		// The name of another stanza may start with that of this one.
+		if !ok || strings.Contains(token, "-") {
+			continue
+		}
+		logger.Warn("deleting a file left in the spool folder", "file", entry.Name())
+		if err := s.remove(entry.Name()); err != nil {
+			return err
+		}
+	}
+	return nil
+}

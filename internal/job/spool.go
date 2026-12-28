@@ -19,10 +19,11 @@ import (
 type spool struct {
 	server string // its path on the server
 	local  string // its path here
+	prefix string // of the files of the stanza: other stanzas may use the folder
 }
 
 func newSpool(cfg *config.Config) spool {
-	return spool{server: cfg.SpoolPath, local: cfg.SpoolLocalPath}
+	return spool{server: cfg.SpoolPath, local: cfg.SpoolLocalPath, prefix: "fbvault-" + cfg.Stanza + "-"}
 }
 
 // serverPath returns the path of a file on the server, which may run on
@@ -39,20 +40,27 @@ func (s spool) localPath(name string) string {
 	return filepath.Join(s.local, name)
 }
 
+// newName returns the name of a new file, with an extension.
+func (s spool) newName(extension string) string {
+	return s.prefix + rand.Text() + extension
+}
+
+// remove deletes a file, if it exists.
+func (s spool) remove(name string) error {
+	if err := os.Remove(s.localPath(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("delete from the spool folder (spool-local-path): %w", err)
+	}
+	return nil
+}
+
 // check checks that the server and FBVault can read and write each other's
 // files, and that FBVault can delete them. It does what a restore does: FBVault
 // writes a backup, of one page, and the server restores it. This needs no
 // database and no privilege on the server.
 func (s spool) check(ctx context.Context, server Server) (err error) {
 	token := rand.Text()
-	backup, database := "fbvault-check-"+token+".nbk", "fbvault-check-"+token+".fdb"
-	defer func() {
-		for _, name := range []string{backup, database} {
-			if removeErr := os.Remove(s.localPath(name)); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-				err = errors.Join(err, fmt.Errorf("delete from the spool folder (spool-local-path): %w", removeErr))
-			}
-		}
-	}()
+	backup, database := s.newName(".nbk"), s.newName(".fdb")
+	defer func() { err = errors.Join(err, s.remove(backup), s.remove(database)) }()
 
 	//nolint:gosec // the server, another user, may read it as a member of the group
 	if err := os.WriteFile(s.localPath(backup), checkPage(token), 0o660); err != nil {

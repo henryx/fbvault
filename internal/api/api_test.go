@@ -67,7 +67,6 @@ func TestGlobalFlags(t *testing.T) {
 
 func TestRunNotImplemented(t *testing.T) {
 	tests := map[string][]string{
-		"backup":  {"backup", "--db", "Sales"},
 		"restore": {"restore", "--db", "Sales"},
 	}
 	for name, args := range tests {

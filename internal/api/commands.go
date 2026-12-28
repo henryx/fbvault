@@ -57,7 +57,9 @@ type backupCmd struct {
 }
 
 // Run is called by kong.
-func (*backupCmd) Run() error { return errNotImplemented }
+func (b *backupCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
+	return job.Backup(ctx, logger, cfg, newServer(cfg), b.DB, b.Type)
+}
 
 type restoreCmd struct {
 	DB        string `name:"db" short:"d" required:"" placeholder:"NAME" help:"The database, as it was named in the backup."`
@@ -73,8 +75,11 @@ type stanzaCreateCmd struct{}
 
 // Run is called by kong.
 func (*stanzaCreateCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
-	server := firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword))
-	return job.CreateStanza(ctx, logger, cfg, server)
+	return job.CreateStanza(ctx, logger, cfg, newServer(cfg))
+}
+
+func newServer(cfg *config.Config) *firebird.Server {
+	return firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword))
 }
 
 type versionCmd struct{}

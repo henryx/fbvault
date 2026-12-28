@@ -19,12 +19,17 @@ import (
 type fakeServer struct {
 	versionErr error
 	restore    func(database, backup string) error
+	backup     func(file string, level int) error
 }
 
 func (f fakeServer) Version(context.Context) (string, error) { return "test", f.versionErr }
 
 func (f fakeServer) Restore(_ context.Context, database string, backups ...string) error {
 	return f.restore(database, backups[0])
+}
+
+func (f fakeServer) Backup(_ context.Context, _, file string, level int) error {
+	return f.backup(file, level)
 }
 
 func copyBackup(database, backup string) error {

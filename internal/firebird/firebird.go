@@ -15,8 +15,10 @@ const connectTimeout = 30 * time.Second
 
 // Codes of the Services API (ibase.h), which the driver doesn't export.
 const (
+	actionNBackup  = 20  // isc_action_svc_nbak
 	actionNRestore = 21  // isc_action_svc_nrest
 	argDatabase    = 106 // isc_spb_dbname
+	argLevel       = 5   // isc_spb_nbk_level
 	argBackupFile  = 6   // isc_spb_nbk_file
 )
 
@@ -46,21 +48,38 @@ func (s *Server) Version(ctx context.Context) (version string, err error) {
 	return version, err
 }
 
+// Backup backs up a database with nbackup to a new file: the whole database at
+// level 0, the pages changed since the last level 0 backup at level 1. The
+// database is an alias or a path; the paths are those of the server.
+func (s *Server) Backup(ctx context.Context, database, file string, level int) error {
+	request := firebirdsql.NewXPBWriterFromTag(actionNBackup)
+	request.PutString(argDatabase, database)
+	request.PutString(argBackupFile, file)
+	request.PutInt32(argLevel, int32(level)) //nolint:gosec // 0 or 1
+	return s.run(ctx, "back up with nbackup", request.Bytes())
+}
+
 // Restore restores a database with nbackup from a chain of backups, the level 0
-// first. The paths are those of the server. The database must not exist.
+// first. The database is an alias or a path, and must not exist; the paths are
+// those of the server.
 func (s *Server) Restore(ctx context.Context, database string, backups ...string) error {
 	request := firebirdsql.NewXPBWriterFromTag(actionNRestore)
 	request.PutString(argDatabase, database)
 	for _, backup := range backups {
 		request.PutString(argBackupFile, backup)
 	}
+	return s.run(ctx, "restore with nbackup", request.Bytes())
+}
+
+// run runs a job on the server and waits for its end. what is for errors.
+func (s *Server) run(ctx context.Context, what string, request []byte) error {
 	return s.withService(ctx, func(svc *firebirdsql.ServiceManager) error {
-		if err := svc.ServiceStartContext(ctx, request.Bytes()); err != nil {
-			return fmt.Errorf("restore with nbackup: %w", oneLine(err))
+		if err := svc.ServiceStartContext(ctx, request); err != nil {
+			return fmt.Errorf("%s: %w", what, oneLine(err))
 		}
 		// The job ends when its output does.
 		if _, err := svc.WaitStringContext(ctx); err != nil {
-			return fmt.Errorf("restore with nbackup: %w", oneLine(err))
+			return fmt.Errorf("%s: %w", what, oneLine(err))
 		}
 		return nil
 	})

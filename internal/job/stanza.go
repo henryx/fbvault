@@ -17,6 +17,8 @@ import (
 // server.
 type Server interface {
 	Version(ctx context.Context) (string, error)
+	// Backup makes a level 0 or 1 backup of a database in a new file.
+	Backup(ctx context.Context, database, file string, level int) error
 	Restore(ctx context.Context, database string, backups ...string) error
 }
 

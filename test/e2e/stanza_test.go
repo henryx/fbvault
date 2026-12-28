@@ -17,42 +17,50 @@ import (
 	"fbvault/test/e2e/services"
 )
 
+// settings returns the variables of a stanza on a server.
+func settings(fb *services.Firebird, stanza, repo string) []string {
+	return []string{
+		"FBVAULT_STANZA=" + stanza,
+		"FBVAULT_SQL_DSN=" + fb.DSN(),
+		"FBVAULT_SQL_PASSWORD=" + fb.Password,
+		"FBVAULT_SPOOL_PATH=" + fb.SpoolPath,
+		"FBVAULT_SPOOL_LOCAL_PATH=" + fb.SpoolLocalPath,
+		"FBVAULT_REPO_PATH=" + repo,
+	}
+}
+
+// cleanSpool checks that a stanza left no file in the spool folder, which the
+// tests share: each uses stanzas of its own.
+func cleanSpool(t *testing.T, fb *services.Firebird, stanza string) {
+	t.Helper()
+	left, err := filepath.Glob(filepath.Join(fb.SpoolLocalPath, "fbvault-"+stanza+"-*"))
+	require.NoError(t, err)
+	assert.Empty(t, left, "files left in the spool folder")
+}
+
 func TestStanzaCreate(t *testing.T) {
 	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
 		repo := filepath.Join(t.TempDir(), "repo")
 		env := func(replace ...string) []string {
-			return append([]string{
-				"FBVAULT_STANZA=fb01",
-				"FBVAULT_SQL_DSN=" + fb.DSN(),
-				"FBVAULT_SQL_PASSWORD=" + fb.Password,
-				"FBVAULT_SPOOL_PATH=" + fb.SpoolPath,
-				"FBVAULT_SPOOL_LOCAL_PATH=" + fb.SpoolLocalPath,
-				"FBVAULT_REPO_PATH=" + repo,
-			}, replace...)
+			return append(settings(fb, "create01", repo), replace...)
 		}
-		cleanSpool := func(t *testing.T) {
-			t.Helper()
-			left, err := filepath.Glob(filepath.Join(fb.SpoolLocalPath, "fbvault-*"))
-			require.NoError(t, err)
-			assert.Empty(t, left, "files left in the spool folder")
-		}
-		backup := filepath.Join(repo, "backup", "fb01", "a-backup")
+		backup := filepath.Join(repo, "backup", "create01", "a-backup")
 
 		// The steps depend on each other.
 		r := fbvaultEnv(t, env(), "stanza-create")
 		require.Equal(t, 0, r.code, r.stderr)
 		assert.Empty(t, r.stdout)
 		assert.DirExists(t, filepath.Dir(backup))
-		cleanSpool(t)
+		cleanSpool(t, fb, "create01")
 
 		require.NoError(t, os.WriteFile(backup, []byte("data"), 0o600))
 		r = fbvaultEnv(t, env(), "stanza-create")
 		require.Equal(t, 0, r.code, r.stderr)
 		assert.FileExists(t, backup, "running it again keeps the backups")
 
-		r = fbvaultEnv(t, env("FBVAULT_STANZA=fb02"), "stanza-create")
+		r = fbvaultEnv(t, env("FBVAULT_STANZA=create02"), "stanza-create")
 		require.Equal(t, 0, r.code, r.stderr)
-		assert.DirExists(t, filepath.Join(repo, "backup", "fb02"))
+		assert.DirExists(t, filepath.Join(repo, "backup", "create02"))
 		assert.FileExists(t, backup, "stanzas share the repository")
 
 		failures := []struct{ name, replace, want string }{
@@ -63,13 +71,13 @@ func TestStanzaCreate(t *testing.T) {
 		}
 		for _, tt := range failures {
 			t.Run(tt.name, func(t *testing.T) {
-				r := fbvaultEnv(t, env("FBVAULT_STANZA=fb03", tt.replace), "stanza-create")
+				r := fbvaultEnv(t, env("FBVAULT_STANZA=create03", tt.replace), "stanza-create")
 				assert.Equal(t, 1, r.code)
 				assert.Contains(t, r.stderr, tt.want)
 				assert.NotContains(t, r.stderr, "wr0ng")
 				assert.NotContains(t, r.stderr, fb.Password)
-				assert.NoDirExists(t, filepath.Join(repo, "backup", "fb03"))
-				cleanSpool(t)
+				assert.NoDirExists(t, filepath.Join(repo, "backup", "create03"))
+				cleanSpool(t, fb, "create03")
 			})
 		}
 	})
@@ -159,6 +167,10 @@ func TestStanzaLock(t *testing.T) {
 			r := run("fb01")
 			assert.Equal(t, 1, r.code)
 			assert.Contains(t, r.stderr, "locked")
+
+			r = fbvault(t, append([]string{"-N", "fb01", "-D", "u@" + closedAddress(t)}, append(args[:len(args)-1:len(args)-1], "backup", "-d", "Sales")...)...)
+			assert.Equal(t, 1, r.code)
+			assert.Contains(t, r.stderr, "locked", "another command")
 
 			r = run("fb02")
 			assert.Equal(t, 1, r.code)

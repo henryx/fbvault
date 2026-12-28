@@ -9,9 +9,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- The command line, with its global flags, help and exit codes. `version` and `help` work; `backup` and `restore`
-  check their flags, but are not implemented yet.
+- The command line, with its global flags, help and exit codes. `restore` checks its flags, but is not
+  implemented yet.
 - Settings are read from the command-line flags, the `FBVAULT_*` environment variables and the TOML configuration file, in
   this order, with a table for each stanza.
 - `stanza-create` checks the Firebird server and the spool folder, and creates the folders of the stanza in the repository.
   A lock lets one command at a time work on a stanza.
+- `backup` makes full and differential backups with `nbackup`, and stores them in the repository compressed and with their
+  SHA-256 checksum.

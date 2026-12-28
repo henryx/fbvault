@@ -21,6 +21,7 @@ flowchart TD
         job["internal/job/<br>what the commands do on a stanza"]
         firebird["internal/firebird/<br>Services API of the server"]
         repo["internal/repo/<br>layout of the repository"]
+        storage["internal/storage/<br>compressed files with checksums"]
         lock["internal/lock/<br>stanza lock"]
     end
     subgraph e2e["test/e2e/ (module fbvault/test/e2e)"]
@@ -35,6 +36,8 @@ flowchart TD
     job --> config
     job --> repo
     job --> lock
+    job --> firebird
+    repo --> storage
     tests -.-> services
     withservices -.-> services
 ```
