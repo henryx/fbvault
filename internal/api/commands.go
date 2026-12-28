@@ -28,7 +28,7 @@ type cli struct {
 	LogLevel string `short:"V" placeholder:"LEVEL" help:"How much to log: debug, info, warn or error (default: ${log_level_default})."`
 	settings
 
-	Backup       backupCmd       `cmd:"" help:"Back up a database: full or differential."`
+	Backup       backupCmd       `cmd:"" help:"Back up a database: full, differential or incremental."`
 	Restore      restoreCmd      `cmd:"" help:"Restore a database from its backup chain, to the latest backup or a chosen one."`
 	List         listCmd         `cmd:"" help:"List the backups in the repository."`
 	Info         infoCmd         `cmd:"" help:"Show the backup history that Firebird keeps for a database."`
@@ -53,13 +53,13 @@ type settings struct {
 	LockPath          string `short:"X" placeholder:"PATH" help:"A folder for the stanza lock (default: in the repository)."`
 	RepoType          string `short:"T" placeholder:"TYPE" help:"Where the repository is: only local, a folder (default: ${repo_type_default})."`
 	RepoPath          string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default})."`
-	RepoRetentionFull string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps, with their differential ones (default: all)."`
+	RepoRetentionFull string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps, with those based on them (default: all)."`
 	RepoExpireAuto    bool   `short:"E" help:"After each backup, expire the old ones of its database."`
 }
 
 type backupCmd struct {
 	DB   string `name:"db" short:"d" required:"" placeholder:"NAME" help:"The database: an alias in the server's databases.conf, or its path on the server."`
-	Type string `short:"t" placeholder:"TYPE" enum:"full,diff" default:"diff" help:"The type of backup: full or diff (default: ${default})."`
+	Type string `short:"t" placeholder:"TYPE" enum:"full,diff,incr" default:"diff" help:"The type of backup: full, diff or incr (default: ${default})."`
 }
 
 // Run is called by kong.
@@ -133,7 +133,7 @@ func (*cancelCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Conf
 type deleteCmd struct {
 	DB      string `name:"db" short:"d" required:"" placeholder:"NAME" help:"The database, as it was named in the backup."`
 	Set     string `short:"s" required:"" placeholder:"ID" help:"The backup to delete."`
-	Cascade bool   `short:"c" help:"With a full backup, delete also the differential ones based on it."`
+	Cascade bool   `short:"c" help:"Delete also the backups that need it."`
 }
 
 // Run is called by kong.

@@ -7,6 +7,12 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `backup --type incr` makes an incremental backup, based on the one before it, whatever its type. `restore` follows the whole
+  chain, `delete` refuses to delete a backup that others need, and `expire` keeps or deletes whole chains.
+  Don't use FBVault 0.1.0 on a repository with incremental backups: its `expire` deletes some that should be kept.
+
 ### Fixed
 
 - `backup` refuses a database made of more than one file. `nbackup` copies only the first one, so the backup was incomplete, and
