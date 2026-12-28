@@ -15,8 +15,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 - `stanza-create` checks the Firebird server and the spool folder, and creates the folders of the stanza in the repository.
   If the server's files can't be read for lack of permission, the error says how to give access.
   A lock lets one command at a time work on a stanza.
-- `backup` makes full and differential backups with `nbackup`, and stores them in the repository compressed and with their
-  SHA-256 checksum.
+- `backup` makes full and differential backups with `nbackup`, and stores them in the repository with their SHA-256
+  checksum, compressed with zstd or gzip if `compress-type` says so.
 - `restore` restores the latest backup or a chosen one to a new database, after checking the checksums, and lists the files
   it needs with `--list-files`.
 - `list` lists the backups in the repository, and `info` shows the backup history that Firebird keeps for a database, both

@@ -121,7 +121,7 @@ func TestSettingDefaults(t *testing.T) {
 	r := fbvault(t, "-C", config, "-N", "fb02", "backup", "--db", "Sales")
 	logged(t, r, "sql-dsn", "other@db2.example.com:3050")
 	logged(t, r, "spool-local-path", "/other/spool")
-	logged(t, r, "compress-type", "zst")
+	logged(t, r, "compress-type", "none")
 	logged(t, r, "repo-type", "local")
 	logged(t, r, "repo-path", "/var/lib/fbvault")
 }

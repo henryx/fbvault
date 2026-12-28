@@ -70,7 +70,7 @@ func TestLoadDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &Config{
 		LogLevel: slog.LevelInfo, Stanza: "fb01", SQLDSN: DSN{User: "u", Host: "h", Port: 3050},
-		SpoolPath: "/spool", SpoolLocalPath: "/spool", CompressType: "zst",
+		SpoolPath: "/spool", SpoolLocalPath: "/spool", CompressType: "none",
 		RepoType: "local", RepoPath: "/var/lib/fbvault",
 	}, c)
 }

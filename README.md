@@ -141,6 +141,7 @@ log-level = "info"
 [stanza.fb01]
 sql-dsn = "backup@db.example.com:3050"
 spool-path = "/srv/firebird/spool"
+compress-type = "zst"
 
 [stanza.fb01.repo]
 type = "local"
@@ -161,7 +162,7 @@ A stanza doesn't have to be in the file, if flags and variables give all the set
 | `sql-password` | `-W` | `[stanza.NAME]` | the password of the Firebird user | |
 | `spool-path` | `-P` | `[stanza.NAME]` | the spool folder, as the Firebird server sees it | required |
 | `spool-local-path` | `-L` | `[stanza.NAME]` | the spool folder, as FBVault sees it | `spool-path` |
-| `compress-type` | `-Z` | `[stanza.NAME]` | how to compress backups: `zst`, `gz` or `none` | `zst` |
+| `compress-type` | `-Z` | `[stanza.NAME]` | how to compress backups: `zst`, `gz` or `none` | `none` |
 | `lock-path` | `-X` | `[stanza.NAME]` | a folder for the [stanza lock](#concurrent-commands) | in the repository |
 | `repo-type` | `-T` | `type` in `[stanza.NAME.repo]` | where the repository is; only `local`, a folder | `local` |
 | `repo-path` | `-R` | `path` in `[stanza.NAME.repo]` | the repository folder; stanzas can share it | `/var/lib/fbvault` |
@@ -216,7 +217,7 @@ $ fbvault --stanza fb01 backup --db Sales
 | `full` | the whole database | 0 | nothing else |
 | `diff` | the pages changed since the last full backup | 1 | that full backup |
 
-The database stays online. The Firebird server makes the backup with `nbackup`, through its Services API, and writes it to the spool folder. FBVault then compresses it, stores it in the repository with its SHA-256 checksum, and deletes it from the spool folder.
+The database stays online. The Firebird server makes the backup with `nbackup`, through its Services API, and writes it to the spool folder. FBVault then stores it in the repository with its SHA-256 checksum, compressed if `compress-type` says so, and deletes it from the spool folder.
 
 Each backup has an ID, made of its start time in UTC and its type: `20261217-150000F` is a full backup, and `20261217-150000F_20261218-150000D` a differential one based on it.
 

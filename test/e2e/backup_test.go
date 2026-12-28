@@ -74,9 +74,10 @@ func TestBackup(t *testing.T) {
 
 		require.Equal(t, 0, fbvaultEnv(t, env, "stanza-create").code)
 
-		// Without a full backup, diff makes one.
+		// Without a full backup, diff makes one. By default it isn't compressed:
+		// the server restores the files as they are below.
 		addRow(t, fb, "Backup")
-		r = backup("--compress-type", "none")
+		r = backup()
 		require.Equal(t, 0, r.code, r.stderr)
 		assert.Contains(t, r.stderr, "level=WARN")
 		ids := backups(t, folder)

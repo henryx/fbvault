@@ -144,7 +144,7 @@ func settings() []setting {
 		{name: sqlPassword, check: func(string) error { return nil }},
 		{name: spoolPath, required: true},
 		{name: spoolLocalPath},
-		{name: compressType, fallback: "zst", check: oneOf("zst", "gz", "none")},
+		{name: compressType, fallback: "none", check: oneOf("zst", "gz", "none")},
 		{name: lockPath},
 		{name: repoType, fallback: "local", check: oneOf("local")},
 		{name: repoPath, fallback: "/var/lib/fbvault"},
