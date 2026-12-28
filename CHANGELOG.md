@@ -7,6 +7,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-28
+
 ### Added
 
 - The command line, with its global flags, help and exit codes.
