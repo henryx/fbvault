@@ -19,7 +19,7 @@ flowchart TD
         api["internal/api/<br>commands and flags"]
         config["internal/config/<br>settings from flags, variables and file"]
         job["internal/job/<br>what the commands do on a stanza"]
-        firebird["internal/firebird/<br>Services API of the server"]
+        firebird["internal/firebird/<br>Services API and SQL of the server"]
         repo["internal/repo/<br>layout of the repository"]
         storage["internal/storage/<br>compressed files with checksums"]
         lock["internal/lock/<br>stanza lock"]
@@ -33,6 +33,7 @@ flowchart TD
     api --> config
     api --> job
     api --> firebird
+    api --> repo
     job --> config
     job --> repo
     job --> lock

@@ -65,9 +65,35 @@ func (r *Repo) StanzaExists(stanza string) (bool, error) {
 	return true, nil
 }
 
+// AllBackups returns the backups of all the databases of a stanza. Those of a
+// database are together, by start time.
+func (r *Repo) AllBackups(stanza string) ([]Backup, error) {
+	entries, err := os.ReadDir(r.stanzaFolder(stanza))
+	if err != nil {
+		return nil, fmt.Errorf("list the databases: %w", err)
+	}
+	var all []Backup
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		backups, err := readBackups(filepath.Join(r.stanzaFolder(stanza), entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, backups...)
+	}
+	return all, nil
+}
+
 // Backups returns the backups of a database, by start time.
 func (r *Repo) Backups(stanza, database string) ([]Backup, error) {
-	folder := r.databaseFolder(stanza, database)
+	return readBackups(r.databaseFolder(stanza, database))
+}
+
+// readBackups returns the backups in the folder of a database, which may be
+// missing.
+func readBackups(folder string) ([]Backup, error) {
 	entries, err := os.ReadDir(folder)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

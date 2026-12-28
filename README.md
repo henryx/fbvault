@@ -82,6 +82,8 @@ fbvault [global flags] <command> [flags]
 |---|---|---|
 | `backup` | backs up a database: full or differential | [Backup](#backup) |
 | `restore` | restores a database from its backup chain, to the latest backup or a chosen one | [Restore](#restore) |
+| `list` | lists the backups in the repository | [List](#list) |
+| `info` | shows the backup history that Firebird keeps for a database | [Info](#info) |
 | `stanza-create` | creates the stanza of a Firebird server in the repository | [Create](#create) |
 | `version` | prints the FBVault version | |
 | `help [command]` | prints the commands, or the flags of one command | |
@@ -219,9 +221,46 @@ FBVault finds the backups the chosen one needs, checks their checksums, and copi
 
 A restore never overwrites a database: if the target exists, the command fails. If the server fails during a restore, for example because its disk is full, it can leave an incomplete database at the target: delete it before trying again. To replace a database, restore it to a new path, check it, then point its alias in `databases.conf` to the new file.
 
+### List
+
+```text
+$ fbvault --stanza fb01 list
+DATABASE  ID                                 TYPE  START                 DURATION  SIZE     STORED
+Sales     20261217-150000F                   full  2026-12-17T15:00:00Z  42s       1.8 GiB  412 MiB
+Sales     20261217-150000F_20261218-150000D  diff  2026-12-18T15:00:00Z  3s        96 MiB   21 MiB
+```
+
+| Flag | Meaning |
+|---|---|
+| `-d`, `--db NAME` | only the backups of this database, as it was named in the backup; default all the databases of the stanza |
+| `-o`, `--output text\|json` | the format; default `text` |
+
+`list` reads only the repository: it doesn't connect to the server and takes no lock. Backups are sorted by database, then by start time, in UTC. `SIZE` is the size of the backup before compression, `STORED` its size in the repository. Without backups it prints only the header, or `[]`.
+
+With `--output json` it prints an array with an object for each backup, which has what `backup.json` has: `id`, `type`, `database`, `based-on` (only for `diff`), `guid`, `server`, `start`, `stop`, `file`, `compress-type`, `size` and `stored-size` in bytes, and `sha256`.
+
+### Info
+
+```text
+$ fbvault --stanza fb01 info Sales
+NUMBER  LEVEL  TIME                  GUID                                    BACKUP
+1       0      2026-12-17T15:00:01Z  {5E2DD981-A4E5-4164-A2D6-2ECABE22F9D1}  20261217-150000F
+2       0      2026-12-18T08:12:40Z  {CBFE793E-6C7C-47D0-A5BD-E0F567CBF4BB}  -
+```
+
+The argument is the database, an alias or its path on the server, as it was named in the backup; required.
+
+| Flag | Meaning |
+|---|---|
+| `-o`, `--output text\|json` | the format; default `text` |
+
+Firebird records each run of `nbackup` on a database, whoever made it, in the system table `RDB$BACKUP_HISTORY`. `info` connects to the database, reads that table and looks for each backup in the repository: `BACKUP` is its ID, or `-` if it isn't there under this database name, because it was made outside FBVault, failed or was deleted. In the example, the next `diff` would fail, since the last level 0 backup isn't in the repository. `info` takes no lock and changes nothing.
+
+`TIME` is in UTC. Firebird 3 records the local time of the server without its time zone, so FBVault converts it with the current offset of the server: times from the other side of a daylight saving change are off by an hour. It also writes GUIDs in that table with their bytes in another order; `info` shows them as `list` and later versions do. With `--output json` it prints an array of objects with `number`, `level`, `time`, `guid`, `scn`, `file` (the path the server wrote to) and `backup`, which is `null` for `-`.
+
 ### Concurrent commands
 
-`stanza-create`, `backup` and `restore` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`. Commands on different stanzas don't block each other, and commands that only read the repository, such as `restore --list-files`, take no lock.
+`stanza-create`, `backup` and `restore` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list` and `restore --list-files`, take no lock.
 
 The lock is a locked file in the repository, or in `lock-path` if it is set. The system releases it when the command ends, even after a crash. A lock in `lock-path` protects only from commands that use the same folder.
 

@@ -29,6 +29,8 @@ type cli struct {
 
 	Backup       backupCmd       `cmd:"" help:"Back up a database: full or differential."`
 	Restore      restoreCmd      `cmd:"" help:"Restore a database from its backup chain, to the latest backup or a chosen one."`
+	List         listCmd         `cmd:"" help:"List the backups in the repository."`
+	Info         infoCmd         `cmd:"" help:"Show the backup history that Firebird keeps for a database."`
 	StanzaCreate stanzaCreateCmd `cmd:"" help:"Create the stanza of a Firebird server in the repository."`
 	Version      versionCmd      `cmd:"" help:"Print the FBVault version."`
 	Help         helpCmd         `cmd:"" help:"Print the commands, or the flags of one command."`
@@ -71,6 +73,34 @@ func (r *restoreCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.C
 		return job.ListFiles(cfg, stdout, r.DB, r.Set)
 	}
 	return job.Restore(ctx, logger, cfg, newServer(cfg), r.DB, r.Set, r.Target)
+}
+
+type listCmd struct {
+	DB string `name:"db" short:"d" placeholder:"NAME" help:"Only the backups of this database, as it was named in the backup (default: all)."`
+	outputFlag
+}
+
+// Run is called by kong.
+func (l *listCmd) Run(cfg *config.Config, stdout io.Writer) error {
+	backups, err := job.List(cfg, l.DB)
+	if err != nil {
+		return err
+	}
+	return printBackups(stdout, l.Output, backups)
+}
+
+type infoCmd struct {
+	Database string `arg:"" help:"The database: an alias or its path on the server, as it was named in the backup."`
+	outputFlag
+}
+
+// Run is called by kong.
+func (i *infoCmd) Run(ctx context.Context, cfg *config.Config, stdout io.Writer) error {
+	history, err := job.History(ctx, cfg, newServer(cfg), i.Database)
+	if err != nil {
+		return err
+	}
+	return printHistory(stdout, i.Output, history)
 }
 
 type stanzaCreateCmd struct{}

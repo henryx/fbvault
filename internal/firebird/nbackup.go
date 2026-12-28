@@ -11,7 +11,7 @@ import (
 // BackupHeader is what the header of a file made by nbackup tells.
 type BackupHeader struct {
 	Level   int
-	GUID    string // of the backup, as RDB$BACKUP_HISTORY has it
+	GUID    string // of the backup, in the usual format
 	BasedOn string // GUID of the backup of the level below; empty at level 0
 }
 
@@ -70,7 +70,8 @@ func readDatabaseHeader(page []byte) (BackupHeader, error) {
 	return BackupHeader{}, errHeader
 }
 
-// formatGUID formats a GUID as Firebird does.
+// formatGUID formats a GUID in the usual way, which RDB$BACKUP_HISTORY has too
+// from Firebird 4.
 func formatGUID(b []byte) string {
 	return fmt.Sprintf("{%08X-%04X-%04X-%X-%X}", binary.LittleEndian.Uint32(b),
 		binary.LittleEndian.Uint16(b[4:]), binary.LittleEndian.Uint16(b[6:]), b[8:10], b[10:16])

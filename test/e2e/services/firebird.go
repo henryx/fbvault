@@ -96,6 +96,8 @@ func startFirebird(ctx context.Context, version string) (_ *Firebird, err error)
 		testcontainers.WithEnv(map[string]string{
 			"FIREBIRD_ROOT_PASSWORD": fb.Password,
 			"FIREBIRD_DATABASE":      databasePath,
+			// Not UTC (it is UTC+3), so the tests see a time that isn't converted.
+			"TZ": "Etc/GMT-3",
 		}),
 		testcontainers.WithExposedPorts(firebirdPort),
 		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) {

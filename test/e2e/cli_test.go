@@ -66,7 +66,7 @@ func TestVersion(t *testing.T) {
 }
 
 func TestHelp(t *testing.T) {
-	commands := []string{"backup", "restore", "stanza-create", "version", "help"}
+	commands := []string{"backup", "restore", "list", "info", "stanza-create", "version", "help"}
 	global := []string{
 		"-h, --help", "-C, --config", "-V, --log-level", "-N, --stanza",
 		"-D, --sql-dsn", "-W, --sql-password", "-P, --spool-path",
@@ -88,6 +88,8 @@ func TestHelp(t *testing.T) {
 		{"backup flag", []string{"backup", "--help"}, [][]string{global, backup}},
 		{"help restore", []string{"help", "restore"}, [][]string{global, restore}},
 		{"restore short flag", []string{"restore", "-h"}, [][]string{global, restore}},
+		{"help list", []string{"help", "list"}, [][]string{global, {"-d, --db", "-o, --output"}}},
+		{"help info", []string{"help", "info"}, [][]string{global, {"<database>", "-o, --output"}}},
 		{"help stanza-create", []string{"help", "stanza-create"}, [][]string{global}},
 	}
 	for _, tt := range tests {
@@ -117,6 +119,9 @@ func TestWrongCommandLine(t *testing.T) {
 		{"flag of another command", []string{"backup", "--db", "Sales", "--list-files"}, "--list-files"},
 		{"backup without database", []string{"backup"}, "--db"},
 		{"restore without database", []string{"restore"}, "--db"},
+		{"info without database", []string{"info"}, "<database>"},
+		{"info with a flag for the database", []string{"info", "--db", "Sales"}, "--db"},
+		{"wrong output", []string{"list", "--output", "xml"}, "--output"},
 		{"wrong backup type", []string{"backup", "--db", "Sales", "--type", "incr"}, "--type"},
 		{"wrong log level", []string{"--log-level", "loud", "version"}, "--log-level"},
 		{"wrong compression", []string{"--compress-type", "rar", "version"}, "--compress-type"},

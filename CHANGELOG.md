@@ -18,3 +18,5 @@ and the versions follow [Semantic Versioning](https://semver.org/).
   SHA-256 checksum.
 - `restore` restores the latest backup or a chosen one to a new database, after checking the checksums, and lists the files
   it needs with `--list-files`.
+- `list` lists the backups in the repository, and `info` shows the backup history that Firebird keeps for a database, both
+  as text or JSON.

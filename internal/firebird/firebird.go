@@ -1,4 +1,5 @@
-// Package firebird runs jobs on a Firebird server through its Services API.
+// Package firebird runs jobs on a Firebird server through its Services API, and
+// reads the backup history of its databases.
 package firebird
 
 import (
