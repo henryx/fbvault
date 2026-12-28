@@ -248,6 +248,26 @@ FBVault finds the backups the chosen one needs, checks their checksums, and copi
 
 A restore never overwrites a database: if the target exists, the command fails. If the server fails during a restore, for example because its disk is full, it can leave an incomplete database at the target: delete it before trying again. To replace a database, restore it to a new path, check it, then point its alias in `databases.conf` to the new file.
 
+### Security database
+
+The users of a Firebird server and their password data are in its security database, which `databases.conf` calls `security.db`. The backups of the other databases don't contain them, so back it up too:
+
+```text
+$ fbvault --stanza fb01 backup --db security.db --type full
+```
+
+With its default configuration, Firebird 3 and 5 refuse with `no permission for remote access to database security.db`. To allow it, set `RemoteAccess = true` in the entry `security.db` of the server's `databases.conf`, and restart the server. Firebird blocks this access to protect the users, so do it only if none but trusted hosts can reach the server. Protect the repository as well, since these backups contain the password data.
+
+If you prefer not to allow it, stop the server and back up the file on its host, without FBVault: copy it, or run `nbackup -U SYSDBA -B 0 security.db <file>` or `gbak -b -user SYSDBA security.db <file>`. While the server runs in its default mode, `Super`, it keeps the file locked and these two commands fail; a plain copy made then could be damaged.
+
+The server always uses this database, so it can't be restored in place. Restore it to a new path instead:
+
+```text
+$ fbvault --stanza fb01 restore --db security.db --target /srv/firebird/data/security_restored.fdb
+```
+
+Then stop the server, keep a copy of its security database (`security3.fdb`, `security4.fdb` or `security5.fdb`, after the version of Firebird), and put the restored file in its place, with the same owner and permissions. Once the server is running again, it has the users and passwords of the moment of the backup, including that of `SYSDBA`. Make a new full backup then, because `diff` fails until there is one.
+
 ### List
 
 ```text
