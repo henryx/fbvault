@@ -91,9 +91,11 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
   `TEST_SQL_PASSWORD`, `TEST_SPOOL_PATH` and `TEST_SPOOL_LOCAL_PATH`; it runs them once for each Firebird version
 - Tests read their settings from `TEST_*` env vars (`TEST_BIN`; `TEST_IMAGE`, `TEST_IMAGE_VERSION`, `TEST_CONTAINER_TOOL`
   for the image tests, which skip without `TEST_IMAGE`), never `FBVAULT_*`, so the binary under test doesn't pick them up.
-  Without a container engine the tests that need one are skipped, or fail when `TEST_REQUIRE_SERVICES` is set (CI job
-  `e2e-services`, which has a Docker-in-Docker service); `TEST_NO_SERVICES` skips them always (`make test-e2e-cli`)
+  Without a container engine the tests that need one are skipped, or fail when `TEST_REQUIRE_SERVICES` is set (CI jobs
+  `integration` and `e2e-services`, which use the Docker of the runner); `TEST_NO_SERVICES` skips them always (`make test-e2e-cli`)
 - Mock via interfaces: define the interface in the package that uses it; mock it in tests
+- CI (`.github/workflows/ci.yml`) runs on each push to `main` and each pull request. Its jobs only call `make` targets:
+  `lint`, `test`, `integration`, `e2e-cli` and `e2e-services`. Pin actions to a commit, with the version in a comment
 
 ## Logging
 - Use `log/slog` (available since Go 1.21), not `fmt.Println` or `log.Printf`
