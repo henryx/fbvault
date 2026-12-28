@@ -132,6 +132,21 @@ release-notes: ## Print the CHANGELOG section of VERSION
 	[ -n "$$out" ] || { echo "CHANGELOG.md has no section [$(VERSION)]" >&2; exit 1; }; \
 	printf '%s\n' "$$out"
 
+# The steps of the release job, see packaging/release.sh. They publish.
+RELEASE_ENV := VERSION='$(VERSION)' RELEASE_IMAGE='$(RELEASE_IMAGE)' DIST_DIR='$(DIST_DIR)' CONTAINER_TOOL='$(CONTAINER_TOOL)'
+
+.PHONY: release-check
+release-check: ## Check that VERSION, whose tag is on this commit, can be released
+	$(RELEASE_ENV) packaging/release.sh check
+
+.PHONY: release-image
+release-image: ## Build the image of VERSION and push it to RELEASE_IMAGE
+	$(RELEASE_ENV) packaging/release.sh image
+
+.PHONY: release-github
+release-github: ## Create the GitHub release of VERSION with the files of `make dist`
+	$(RELEASE_ENV) packaging/release.sh github
+
 # Packages: see packaging/build.sh. PKG_REF is the commit to package.
 PKG_REF ?= HEAD
 PKG_ENV := PKG_REF='$(PKG_REF)' PKG_DIR='$(DIST_DIR)/packages' CONTAINER_TOOL='$(CONTAINER_TOOL)'

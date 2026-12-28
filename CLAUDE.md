@@ -116,7 +116,7 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
   Without a container engine the tests that need one are skipped, or fail when `TEST_REQUIRE_SERVICES` is set (CI jobs
   `integration`, `e2e-services` and `image`, which use the Docker of the runner); `TEST_NO_SERVICES` skips them always (`make test-e2e-cli`)
 - Mock via interfaces: define the interface in the package that uses it; mock it in tests
-- CI (`.github/workflows/ci.yml`) runs on each push to `main` and each pull request. Its jobs only call `make` targets:
+- CI (`.github/workflows/ci.yml`) runs on each push to `main`, each pull request and each tag `v*` (see Releasing). Its jobs only call `make` targets:
   `lint`, `test`, `integration`, `e2e-cli`, `e2e-services`, `image`, `package-rpm` and `package-deb`. Pin actions to a commit, with the version in a comment
 
 ## Logging
@@ -168,8 +168,10 @@ A version is a git tag `vX.Y.Z` (or `vX.Y.Z-rc.N` for a pre-release) on `main`; 
 2. Check the notes with `make release-notes VERSION=X.Y.Z`, and wait for the workflows of `main` to pass.
 3. Tag and push the tag: `git tag -a vX.Y.Z -m "FBVault X.Y.Z"`, `git push origin vX.Y.Z`. The tag starts the release
    workflow: once every other job has passed, its release job pushes the image to `$RELEASE_IMAGE` (also as `latest`, but
-   for a pre-release), and creates the GitHub release with the notes, the binary, `SHA256SUMS`, and the RPM and deb
-   packages (built by the jobs `package-rpm` and `package-deb`, which run in every workflow run).
+   for a pre-release or a fix of an older version), and creates the GitHub release with the notes, the binary, `SHA256SUMS`, and the RPM and deb
+   packages (built by the jobs `package-rpm` and `package-deb`, which run in every workflow run). Its steps are in
+   `packaging/release.sh`, which first refuses a tag that is not on `main`, has no notes, or differs from the version of
+   step 1.
 
 The release job runs in the GitHub Actions environment `release`, whose deployment rule allows only the tags `v*`; a tag
 ruleset restricts who can create, move or delete them. Its settings are:
