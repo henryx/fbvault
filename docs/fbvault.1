@@ -8,7 +8,7 @@ fbvault \- back up and restore Firebird databases
 .I command
 .RI [ flags ]
 .SH DESCRIPTION
-FBVault makes full, differential and incremental backups of Firebird databases with
+FBVault makes full and differential backups of Firebird databases with
 .BR nbackup ,
 through the Services API of the server, and keeps them in a repository:
 a folder that only FBVault uses.
@@ -32,12 +32,12 @@ The database: an alias in the server's
 or its path on the server.
 Required.
 .TP
-\fB\-t, \-\-type\fR \fBfull\fR|\fBdiff\fR|\fBincr\fR
-The type of backup: the whole database, what has changed since the last full
-backup, or what has changed since the last backup of any type.
+\fB\-t, \-\-type\fR \fBfull\fR|\fBdiff\fR
+The type of backup: the whole database, or what has changed since the last full
+backup.
 The default is
-.BR diff .
-Without a full backup in the repository, the others make one.
+.BR diff ,
+which makes a full backup if the repository has none.
 .SS restore
 Restore a database from its backup chain to a new database.
 It never overwrites one.
@@ -98,7 +98,7 @@ The backup to delete.
 Required.
 .TP
 \fB\-c, \-\-cascade\fR
-Delete also the backups that need it, directly or not.
+With a full backup, delete also the differential ones based on it.
 .SS expire
 Delete the backups that
 .B \-\-repo\-retention\-full
@@ -172,7 +172,7 @@ The default is
 \fB\-F, \-\-repo\-retention\-full\fR \fIN\fR
 How many full backups of each database
 .B expire
-keeps, with those based on them.
+keeps, with their differential ones.
 .TP
 \fB\-E, \-\-repo\-expire\-auto\fR
 After each successful

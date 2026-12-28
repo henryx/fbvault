@@ -3,7 +3,6 @@ package repo
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,34 +41,13 @@ func TestExpired(t *testing.T) {
 	assert.Equal(t, []string{"F1_D"}, ids(DependsOn(backups, "F1")))
 }
 
-func TestIncrementalChains(t *testing.T) {
-	// I1 and I2 follow F1, D follows F1, I3 follows D; F2 has I4.
-	backups := []Backup{
-		{ID: "F1", Type: Full}, {ID: "I1", Type: Incr, BasedOn: "F1"}, {ID: "I2", Type: Incr, BasedOn: "I1"},
-		{ID: "D", Type: Diff, BasedOn: "F1"}, {ID: "I3", Type: Incr, BasedOn: "D"},
-		{ID: "F2", Type: Full}, {ID: "I4", Type: Incr, BasedOn: "F2"},
-	}
-	for id, want := range map[string][]string{
-		"F1": {"I1", "I2", "D", "I3"}, "I1": {"I2"}, "I2": {}, "D": {"I3"}, "F2": {"I4"},
-	} {
-		assert.Equal(t, want, ids(DependsOn(backups, id)), id)
-	}
-	assert.Equal(t, []string{"F1", "I1", "I2", "D", "I3"}, ids(Expired(backups, 1)))
-	assert.Empty(t, Expired(backups, 2))
-	assert.Equal(t, []string{"I2"}, ids(Expired(slices.Delete(slices.Clone(backups), 1, 2), 2)), "its base is missing")
-
-	loop := []Backup{{ID: "A", Type: Incr, BasedOn: "B"}, {ID: "B", Type: Incr, BasedOn: "A"}}
-	_, err := ChainOf(loop, loop[0])
-	assert.Error(t, err)
-}
-
 func TestDelete(t *testing.T) {
 	r := New(t.TempDir())
 	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
 	var backups []Backup
 	for hour := range 2 {
 		b := Backup{Database: "Sales", Type: Full, Start: start.Add(time.Duration(hour) * time.Hour)}
-		b.ID = NewID(Full, b.Start, "")
+		b.ID = NewID(b.Start, "")
 		b, err := r.Add(t.Context(), "fb01", b, storage.None, strings.NewReader("data"))
 		require.NoError(t, err)
 		backups = append(backups, b)

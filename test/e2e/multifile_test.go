@@ -33,7 +33,7 @@ func TestMoreThanOneFile(t *testing.T) {
 		second := strings.TrimSuffix(file, ".fdb") + "-second.fdb"
 		out, err := fb.SQL(t.Context(), database, "alter database add file '"+second+"' starting at page 1000; commit;")
 		require.NoError(t, err, out)
-		for _, kind := range []string{"incr", "diff", "full"} {
+		for _, kind := range []string{"diff", "full"} {
 			r := fbvaultEnv(t, env, "backup", "--db", database, "--type", kind)
 			assert.Equal(t, 1, r.code, kind)
 			assert.Contains(t, r.stderr, "more than one file", kind)

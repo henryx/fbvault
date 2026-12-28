@@ -17,10 +17,9 @@ import (
 
 func TestNewID(t *testing.T) {
 	start := time.Date(2026, 12, 17, 16, 0, 0, 0, time.FixedZone("CET", 3600))
-	full := NewID(Full, start, "")
+	full := NewID(start, "")
 	assert.Equal(t, "20261217-150000F", full)
-	assert.Equal(t, "20261217-150000F_20261218-150000D", NewID(Diff, start.Add(24*time.Hour), full))
-	assert.Equal(t, "20261217-150000F_20261219-150000I", NewID(Incr, start.Add(48*time.Hour), full))
+	assert.Equal(t, "20261217-150000F_20261218-150000D", NewID(start.Add(24*time.Hour), full))
 }
 
 func TestFolderName(t *testing.T) {
@@ -61,11 +60,11 @@ func TestAdd(t *testing.T) {
 	want := make([]Backup, 0, 3)
 	// The second full backup sorts before the differential one of the first by
 	// time, after it by ID.
-	first := NewID(Full, start, "")
+	first := NewID(start, "")
 	for _, b := range []Backup{
 		{ID: first, Type: Full, Start: start},
-		{ID: NewID(Full, start.Add(time.Hour), ""), Type: Full, Start: start.Add(time.Hour)},
-		{ID: NewID(Diff, start.Add(2*time.Hour), first), Type: Diff, BasedOn: first, Start: start.Add(2 * time.Hour)},
+		{ID: NewID(start.Add(time.Hour), ""), Type: Full, Start: start.Add(time.Hour)},
+		{ID: NewID(start.Add(2*time.Hour), first), Type: Diff, BasedOn: first, Start: start.Add(2 * time.Hour)},
 	} {
 		b.Database, b.GUID, b.Server = "Sales", "{guid}", "test"
 		added, err := r.Add(t.Context(), "fb01", b, storage.Zstd, strings.NewReader("data"))
@@ -106,23 +105,20 @@ func TestChain(t *testing.T) {
 	require.ErrorContains(t, err, "no backup")
 
 	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
-	add := func(hours int, backupType, full, basedOn string) string {
-		b := Backup{Database: "Sales", Type: backupType, BasedOn: basedOn, Start: start.Add(time.Duration(hours) * time.Hour)}
-		b.ID = NewID(backupType, b.Start, full)
+	add := func(hours int, basedOn string) string {
+		b := Backup{Database: "Sales", Type: Full, BasedOn: basedOn, Start: start.Add(time.Duration(hours) * time.Hour)}
+		b.ID = NewID(b.Start, basedOn)
 		_, err := r.Add(t.Context(), "fb01", b, storage.Gzip, strings.NewReader(b.ID))
 		require.NoError(t, err)
 		return b.ID
 	}
-	full1 := add(0, Full, "", "")
-	full2 := add(1, Full, "", "")
-	diff1 := add(2, Diff, full1, full1)
-	incr1 := add(3, Incr, full1, diff1)
-	incr2 := add(4, Incr, full1, incr1)
-	orphan := add(-1, Diff, "20260101-000000F", "20260101-000000F")
+	full1 := add(0, "")
+	full2 := add(1, "")
+	diff1 := add(2, full1)
+	orphan := add(-1, "20260101-000000F")
 
 	for id, want := range map[string][]string{
-		"":    {full1, diff1, incr1, incr2},
-		incr1: {full1, diff1, incr1},
+		"":    {full1, diff1},
 		full1: {full1},
 		full2: {full2},
 		diff1: {full1, diff1},

@@ -12,8 +12,8 @@ import (
 	"fbvault/internal/repo"
 )
 
-// Delete deletes the backup of a database with an ID. If other backups need
-// it, it deletes them too with cascade, and fails without.
+// Delete deletes the backup of a database with an ID. If differential backups
+// are based on it, it deletes them too with cascade, and fails without.
 func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, database, id string, cascade bool) (err error) {
 	repository := repo.New(cfg.RepoPath)
 	held, err := lockStanza(cfg, repository)
@@ -36,9 +36,9 @@ func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 		for _, b := range dependents {
 			ids = append(ids, b.ID)
 		}
-		return fmt.Errorf("other backups need %s: %s: delete them first, or all together with --cascade", id, strings.Join(ids, ", "))
+		return fmt.Errorf("other backups are based on %s: %s: delete them first, or all together with --cascade", id, strings.Join(ids, ", "))
 	}
-	return deleteBackups(ctx, logger, cfg, repository, append([]repo.Backup{backups[i]}, dependents...))
+	return deleteBackups(ctx, logger, cfg, repository, append(dependents, backups[i]))
 }
 
 // Expire deletes the backups that the retention setting doesn't keep, of a
@@ -89,28 +89,22 @@ func ListExpired(cfg *config.Config, database string) ([]repo.Backup, error) {
 	return expired, nil
 }
 
-// deleteBackups deletes backups, each after those that need it, so an
-// interruption never leaves one without its base. Otherwise the last ones go
-// first.
+// deleteBackups deletes the differential backups before the full ones, so an
+// interruption never leaves one without its full backup.
 func deleteBackups(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, backups []repo.Backup) error {
-	left := slices.Clone(backups)
-	for len(left) > 0 {
-		next := len(left) - 1
-		for i, b := range slices.Backward(left) {
-			if !slices.ContainsFunc(left, func(other repo.Backup) bool { return other.Database == b.Database && other.BasedOn == b.ID }) {
-				next = i
-				break
+	for _, full := range []bool{false, true} {
+		for _, b := range backups {
+			if isFull(b) != full {
+				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("delete the backups: %w", err)
+			}
+			if err := repository.Delete(cfg.Stanza, b); err != nil {
+				return err
+			}
+			logger.Info("backup deleted", "database", b.Database, "id", b.ID)
 		}
-		b := left[next]
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("delete the backups: %w", err)
-		}
-		if err := repository.Delete(cfg.Stanza, b); err != nil {
-			return err
-		}
-		logger.Info("backup deleted", "database", b.Database, "id", b.ID)
-		left = slices.Delete(left, next, next+1)
 	}
 	return nil
 }

@@ -24,10 +24,10 @@ BuildRequires:  golang >= 1.27
 BuildRequires:  go-rpm-macros
 
 %description
-FBVault makes full, differential and incremental backups of Firebird databases
-with nbackup, through the Services API of the server, and keeps them with their
-checksums, and compressed if asked, in a repository. It restores a database from
-its backup chain, and expires the old backups. It is inspired by pgBackRest.
+FBVault makes full and differential backups of Firebird databases with nbackup,
+through the Services API of the server, and keeps them with their checksums, and
+compressed if asked, in a repository. It restores a database from its backup
+chain, and expires the old backups. It is inspired by pgBackRest.
 
 %prep
 %autosetup -n fbvault-%{binary_version} -a 1 -N
