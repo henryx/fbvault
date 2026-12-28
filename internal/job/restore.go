@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"fbvault/internal/config"
+	"fbvault/internal/firebird"
 	"fbvault/internal/repo"
 )
 
@@ -65,6 +66,9 @@ func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 		if err := copyToSpool(ctx, cfg, repository, b, shared.localPath(name)); err != nil {
 			return err
 		}
+		if err := checkComplete(shared.localPath(name)); err != nil {
+			return fmt.Errorf("the backup %s can't be restored: %w", b.ID, err)
+		}
 		files = append(files, shared.serverPath(name))
 	}
 	if err := t.step("the server is restoring the backup"); err != nil {
@@ -92,6 +96,25 @@ func ListFiles(cfg *config.Config, stdout io.Writer, database, id string) error 
 		if _, err := fmt.Fprintln(stdout, repository.DataPath(cfg.Stanza, b)); err != nil {
 			return fmt.Errorf("print the files: %w", err)
 		}
+	}
+	return nil
+}
+
+// checkComplete checks that a backup is of a database with only one file.
+// FBVault 0.1.0 stored the others too. A database restored from one is not only
+// incomplete: it uses the other files of the original.
+func checkComplete(path string) (err error) {
+	file, err := os.Open(path) //nolint:gosec // in the spool folder
+	if err != nil {
+		return fmt.Errorf("read the backup in the spool folder (spool-local-path): %w", err)
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	header, err := firebird.ReadBackupHeader(file)
+	if err != nil {
+		return err
+	}
+	if header.MoreFiles {
+		return fmt.Errorf("its database had %w", errMoreFiles)
 	}
 	return nil
 }

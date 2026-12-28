@@ -150,6 +150,9 @@ func newBase(database, backupType string, backups []repo.Backup) (base, error) {
 	}
 }
 
+// errMoreFiles is the error of a backup that would be, or is, incomplete.
+var errMoreFiles = errors.New("more than one file, and nbackup copies only the first one")
+
 // store stores the file name of the spool folder, which the server made for the
 // backup b.
 func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b repo.Backup, base base, shared spool, name string) (_ repo.Backup, err error) {
@@ -161,6 +164,9 @@ func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b rep
 	header, err := firebird.ReadBackupHeader(file)
 	if err != nil {
 		return b, fmt.Errorf("the backup that the server made: %w", err)
+	}
+	if header.MoreFiles {
+		return b, fmt.Errorf("the database %s has %w: back it up with gbak instead", b.Database, errMoreFiles)
 	}
 
 	b.GUID = header.GUID

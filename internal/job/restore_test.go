@@ -85,6 +85,29 @@ func TestRestore(t *testing.T) {
 	assert.Empty(t, server.target)
 }
 
+// FBVault 0.1.0 stored them.
+func TestRestoreIncomplete(t *testing.T) {
+	cfg := backupConfig(t)
+	data := checkPage(guid1)
+	copy(data[150:], "\x02\x04/b.f") // the entry after the GUID: the second file
+	b := repo.Backup{ID: "20261217-150000F", Type: repo.Full, Database: "Sales"}
+	_, err := repo.New(cfg.RepoPath).Add(t.Context(), cfg.Stanza, b, "none", bytes.NewReader(data))
+	require.NoError(t, err)
+	server := &restoreServer{}
+	err = Restore(t.Context(), slog.New(slog.DiscardHandler), cfg, server, "Sales", "", "")
+	require.ErrorIs(t, err, errMoreFiles)
+	require.ErrorContains(t, err, b.ID)
+	assert.Empty(t, server.target, "it must not reach the server")
+	left, err := os.ReadDir(cfg.SpoolLocalPath)
+	require.NoError(t, err)
+	assert.Empty(t, left)
+
+	server.backup = func(file string, _ int) error { return os.WriteFile(file, data, 0o600) }
+	err = Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, server, "Sales", repo.Full)
+	require.ErrorIs(t, err, errMoreFiles)
+	assert.Len(t, stored(t, cfg), 1)
+}
+
 func TestRestoreWithoutBackup(t *testing.T) {
 	cfg := testConfig(t)
 	logger := slog.New(slog.DiscardHandler)

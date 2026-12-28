@@ -13,6 +13,9 @@ type BackupHeader struct {
 	Level   int
 	GUID    string // of the backup, in the usual format
 	BasedOn string // GUID of the backup of the level below; empty at level 0
+	// MoreFiles tells that the database has more than one file. nbackup copies
+	// only the first one, so the backup is incomplete.
+	MoreFiles bool
 }
 
 var errHeader = errors.New("not a file of nbackup")
@@ -28,23 +31,35 @@ func ReadBackupHeader(r io.ReaderAt) (BackupHeader, error) {
 	}
 	if bytes.HasPrefix(header, []byte("NBAK")) {
 		// The signature, version and level (2 bytes each), the GUID of the
-		// backup and that of the one it is based on.
-		return BackupHeader{
+		// backup, that of the one it is based on, and the size of a page.
+		h := BackupHeader{
 			Level:   int(binary.LittleEndian.Uint16(header[6:])),
 			GUID:    formatGUID(header[8:24]),
 			BasedOn: formatGUID(header[24:40]),
-		}, nil
+		}
+		// The changed pages start at the second one, with the header page of
+		// the database: each backup changes it.
+		page := make([]byte, len(header))
+		pageSize := int64(binary.LittleEndian.Uint32(header[40:]))
+		if _, err := r.ReadAt(page, pageSize); err != nil && !errors.Is(err, io.EOF) {
+			return BackupHeader{}, fmt.Errorf("read the first page of a backup: %w", err)
+		}
+		if database, err := readDatabaseHeader(page); err == nil {
+			h.MoreFiles = database.MoreFiles
+		}
+		return h, nil
 	}
 	return readDatabaseHeader(header)
 }
 
 // readDatabaseHeader reads the header page of a database, with which a level 0
-// backup starts. The GUID is an entry of the variable part of the page: each
-// has its type, its length and its data.
+// backup starts. The GUID and the name of the second file are entries of the
+// variable part of the page: each has its type, its length and its data.
 func readDatabaseHeader(page []byte) (BackupHeader, error) {
 	const (
 		typeHeader = 1 // pag_header
 		entryEnd   = 0 // HDR_end
+		entryFile  = 2 // HDR_file
 		entryGUID  = 7 // HDR_backup_guid
 	)
 	if page[0] != typeHeader {
@@ -59,15 +74,22 @@ func readDatabaseHeader(page []byte) (BackupHeader, error) {
 	default:
 		return BackupHeader{}, fmt.Errorf("the on-disk structure %d of the database is not supported", ods)
 	}
+	var h BackupHeader
 	for i := start; i+2 <= len(page) && page[i] != entryEnd; {
 		data := i + 2
 		next := data + int(page[i+1])
-		if page[i] == entryGUID && next-data == 16 && next <= len(page) {
-			return BackupHeader{GUID: formatGUID(page[data:next])}, nil
+		switch {
+		case page[i] == entryFile:
+			h.MoreFiles = true
+		case page[i] == entryGUID && next-data == 16 && next <= len(page):
+			h.GUID = formatGUID(page[data:next])
 		}
 		i = next
 	}
-	return BackupHeader{}, errHeader
+	if h.GUID == "" {
+		return BackupHeader{}, errHeader
+	}
+	return h, nil
 }
 
 // formatGUID formats a GUID in the usual way, which RDB$BACKUP_HISTORY has too

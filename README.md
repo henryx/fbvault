@@ -226,6 +226,8 @@ Each backup has an ID, made of its start time in UTC and its type: `20261217-150
 
 The Firebird user that makes the backup must be `SYSDBA` or the owner of the database. From Firebird 4, a user with the system privilege `USE_NBACKUP_UTILITY` can make it too.
 
+A database made of more than one file (`select count(*) from rdb$files` is not 0) can't be backed up: `nbackup` copies only its first file, so `backup` refuses it. Use `gbak` for it. FBVault 0.1.0 did not notice, and stored incomplete backups of such databases; `restore` refuses them.
+
 A differential backup needs a full one to start from. If the repository has none yet, `diff` makes a full backup instead and logs a warning. Firebird always starts from the last level 0 backup of the database, whoever made it, so if someone has run `nbackup` by hand in the meantime, the repository doesn't have the backup that the differential one would need. In that case `diff` fails and asks for a new full backup.
 
 An incremental backup continues the chain from the newest backup in the repository, whatever its type. With a full backup on Sunday and an incremental one on each other day, that of Wednesday contains only the changes since Tuesday, and restoring it takes the four backups from Sunday to Wednesday. Incremental backups are smaller than differential ones, but if one is damaged, all the later ones of its chain are useless. A `diff` starts again from the full backup, so making one now and then keeps the chains short: the `incr` after it is based on it.
