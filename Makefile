@@ -60,7 +60,7 @@ test: ## Run unit tests with the race detector
 .PHONY: test-integration
 test-integration: ## Run integration tests against Firebird containers (started and removed by the tests; needs docker)
 	$(GO) build -C $(E2E_DIR) -o '$(abspath $(BIN_DIR)/withservices)' ./cmd/withservices
-	$(BIN_DIR)/withservices $(GO) test -race -tags integration -count=1 ./internal/...
+	$(BIN_DIR)/withservices $(GO) test -race -tags integration -count=1 ./...
 
 # Extra `go test` flags of `test-e2e`, such as E2E_FLAGS='-run TestBackup'.
 E2E_FLAGS ?=

@@ -1,0 +1,144 @@
+package services
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"time"
+
+	"github.com/moby/moby/api/types/container"
+	"github.com/testcontainers/testcontainers-go"
+	tcexec "github.com/testcontainers/testcontainers-go/exec"
+	"github.com/testcontainers/testcontainers-go/wait"
+)
+
+const (
+	firebirdImage = "docker.io/firebirdsql/firebird"
+	firebirdPort  = "3050/tcp"
+	firebirdUID   = 84 // the user firebird of the image
+	spoolPath     = "/srv/firebird/spool"
+	databasePath  = "/var/lib/firebird/data/test.fdb"
+)
+
+// Versions returns the Firebird versions to test, one for each supported major
+// version.
+func Versions() []string {
+	return []string{"3.0.14", "4.0.5", "5.0.4"}
+}
+
+// Firebird is a running Firebird server with an empty database.
+type Firebird struct {
+	Version        string
+	Address        string // host:port, as the tests reach the server
+	User           string
+	Password       string
+	Database       string // path of the database on the server
+	SpoolPath      string // the spool folder, as the server sees it
+	SpoolLocalPath string // the spool folder, as the tests see it
+
+	container testcontainers.Container
+}
+
+// DSN returns the server as the setting sql-dsn has it: user@host:port.
+func (f *Firebird) DSN() string {
+	return f.User + "@" + f.Address
+}
+
+// Exec runs a command in the container and returns its output, with an error if
+// the exit code isn't 0.
+func (f *Firebird) Exec(ctx context.Context, command ...string) (string, error) {
+	code, r, err := f.container.Exec(ctx, command, tcexec.Multiplexed())
+	if err != nil {
+		return "", fmt.Errorf("run %s: %w", command[0], err)
+	}
+	out, err := io.ReadAll(r)
+	if err != nil {
+		return "", fmt.Errorf("read the output of %s: %w", command[0], err)
+	}
+	if code != 0 {
+		return string(out), fmt.Errorf("run %s: exit code %d", command[0], code)
+	}
+	return string(out), nil
+}
+
+func (f *Firebird) close(ctx context.Context) error {
+	err := testcontainers.TerminateContainer(f.container, testcontainers.StopContext(ctx))
+	return errors.Join(err, os.RemoveAll(f.SpoolLocalPath))
+}
+
+func startFirebird(ctx context.Context, version string) (_ *Firebird, err error) {
+	spool, err := newSpool(ctx)
+	if err != nil {
+		return nil, err
+	}
+	fb := &Firebird{
+		Version:        version,
+		User:           "SYSDBA",
+		Password:       rand.Text(),
+		Database:       databasePath,
+		SpoolPath:      spoolPath,
+		SpoolLocalPath: spool,
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, fb.close(context.WithoutCancel(ctx)))
+		}
+	}()
+
+	c, err := testcontainers.Run(ctx, firebirdImage+":"+version,
+		testcontainers.WithEnv(map[string]string{
+			"FIREBIRD_ROOT_PASSWORD": fb.Password,
+			"FIREBIRD_DATABASE":      databasePath,
+		}),
+		testcontainers.WithExposedPorts(firebirdPort),
+		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) {
+			hc.Binds = append(hc.Binds, spool+":"+spoolPath+":z")
+		}),
+		// An open port isn't enough: Docker's proxy opens it before the server.
+		testcontainers.WithWaitStrategy(wait.ForExec([]string{
+			"fbsvcmgr", "localhost:service_mgr", "user", fb.User, "password", fb.Password,
+			"info_server_version",
+		}).WithStartupTimeout(2*time.Minute)),
+	)
+	// The container is returned with an error too, if it was created.
+	if c != nil {
+		fb.container = c
+	}
+	if err != nil {
+		return nil, fmt.Errorf("start Firebird %s: %w", version, err)
+	}
+
+	host, err := c.Host(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("host of Firebird %s: %w", version, err)
+	}
+	port, err := c.MappedPort(ctx, firebirdPort)
+	if err != nil {
+		return nil, fmt.Errorf("port of Firebird %s: %w", version, err)
+	}
+	fb.Address = host + ":" + port.Port()
+	return fb, nil
+}
+
+// newSpool makes a folder where both the server and the user of the tests can
+// read and write each other's files.
+func newSpool(ctx context.Context) (string, error) {
+	dir, err := os.MkdirTemp("", "fbvault-spool-")
+	if err != nil {
+		return "", fmt.Errorf("make the spool folder: %w", err)
+	}
+	server := "u:" + strconv.Itoa(firebirdUID) + ":rwx"
+	tests := "u:" + strconv.Itoa(os.Getuid()) + ":rwx"
+	//nolint:gosec // the arguments are numbers and a folder made here
+	out, err := exec.CommandContext(ctx, "setfacl",
+		"-m", server, "-m", "d:"+server, "-m", "d:"+tests, dir).CombinedOutput()
+	if err != nil {
+		return "", errors.Join(fmt.Errorf("setfacl: %w: %s", err, out), os.RemoveAll(dir))
+	}
+	return dir, nil
+}

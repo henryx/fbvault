@@ -13,7 +13,17 @@ Treat the README sample as the source of truth for the API shape, and check with
 Folders, what each holds, and which package may import which:
 
 ```mermaid
-
+flowchart TD
+    subgraph main["module fbvault"]
+        cmd["cmd/fbvault/<br>entry point"]
+    end
+    subgraph e2e["test/e2e/ (module fbvault/test/e2e)"]
+        tests["test/e2e/<br>e2e tests"]
+        withservices["cmd/withservices/<br>runs the integration tests with each Firebird"]
+        services["services/<br>Firebird containers and spool folder"]
+    end
+    tests -.-> services
+    withservices -.-> services
 ```
 
 - Each box is a folder (or, at the root, files); nesting shows where it lives (`internal/api/`, `test/e2e/`). An arrow points from the importing package to the imported one; dotted arrows are for tests only.
@@ -77,8 +87,8 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
 - Integration tests: guard with `//go:build integration` build tag
 - The integration and e2e tests start the Firebird containers they need with testcontainers-go (`test/e2e/services`), when the first 
   test needs them, and remove them at the end; don't add Makefile steps for containers. The integration tests are in the
-  main module, so `withservices` starts the containers for them and passes `TEST_SQL_DSN`, `TEST_SPOOL_PATH` and
-  `TEST_SPOOL_LOCAL_PATH`
+  main module, so `withservices` starts the containers for them and passes `TEST_SQL_DSN`,
+  `TEST_SQL_PASSWORD`, `TEST_SPOOL_PATH` and `TEST_SPOOL_LOCAL_PATH`; it runs them once for each Firebird version
 - Tests read their settings from `TEST_*` env vars (`TEST_BIN`; `TEST_IMAGE`, `TEST_IMAGE_VERSION`, `TEST_CONTAINER_TOOL`
   for the image tests, which skip without `TEST_IMAGE`), never `FBVAULT_*`, so the binary under test doesn't pick them up.
   Without a container engine the tests that need one are skipped, or fail when `TEST_REQUIRE_SERVICES` is set (CI job

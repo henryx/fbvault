@@ -1,0 +1,11 @@
+# Build and test output
+/bin/
+/dist/
+coverage.out
+*.test
+
+# Local settings
+/.idea/
+/.vscode/
+/.claude/settings.local.json
+.env
