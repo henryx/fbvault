@@ -213,11 +213,11 @@ $ fbvault --stanza fb01 restore --db Sales --set 20261217-150000F --list-files
 | `-d`, `--db NAME` | the database, as it was named in the backup; required |
 | `-s`, `--set ID` | the backup to restore; default the latest |
 | `-t`, `--target PATH` | where the server creates the database; default its original path |
-| `-f`, `--list-files` | print the files of the backup chain, and restore nothing |
+| `-f`, `--list-files` | print the paths of the files of the backup chain in the repository, one for each line, and restore nothing |
 
 FBVault finds the backups the chosen one needs, checks their checksums, and copies them to the spool folder; the Firebird server then restores them from there. The database goes back to the moment of the chosen backup: later changes are not in it.
 
-A restore never overwrites a database: if the target exists, the command fails. To replace a database, restore it to a new path, check it, then point its alias in `databases.conf` to the new file.
+A restore never overwrites a database: if the target exists, the command fails. If the server fails during a restore, for example because its disk is full, it can leave an incomplete database at the target: delete it before trying again. To replace a database, restore it to a new path, check it, then point its alias in `databases.conf` to the new file.
 
 ### Concurrent commands
 

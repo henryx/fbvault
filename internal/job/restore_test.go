@@ -1,0 +1,95 @@
+package job
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"fbvault/internal/lock"
+	"fbvault/internal/repo"
+	"fbvault/internal/storage"
+)
+
+// restoreServer records what it is asked to restore.
+type restoreServer struct {
+	fakeServer
+	err     error
+	target  string
+	content [][]byte
+}
+
+func (s *restoreServer) Restore(_ context.Context, target string, backups ...string) error {
+	s.target = target
+	s.content = nil
+	for _, name := range backups {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		s.content = append(s.content, data)
+	}
+	return s.err
+}
+
+func TestRestore(t *testing.T) {
+	cfg := backupConfig(t)
+	cfg.CompressType = "zst"
+	logger := slog.New(slog.DiscardHandler)
+	for _, backupType := range []string{repo.Full, repo.Diff} {
+		require.NoError(t, Backup(t.Context(), logger, cfg, fakeServer{backup: fakeBackup(guid1)}, "Sales", backupType))
+	}
+	backups := stored(t, cfg)
+	server := &restoreServer{}
+	run := func(id, target string) error {
+		err := Restore(t.Context(), logger, cfg, server, "Sales", id, target)
+		left, readErr := os.ReadDir(cfg.SpoolLocalPath)
+		require.NoError(t, readErr)
+		assert.Empty(t, left, "the spool folder")
+		return err
+	}
+
+	require.NoError(t, run("", ""))
+	assert.Equal(t, "Sales", server.target)
+	require.Len(t, server.content, 2)
+	assert.Equal(t, checkPage(guid1), server.content[0])
+	assert.True(t, bytes.HasPrefix(server.content[1], []byte("NBAK")))
+
+	require.NoError(t, run(backups[0].ID, "/data/new.fdb"))
+	assert.Equal(t, "/data/new.fdb", server.target)
+	assert.Len(t, server.content, 1)
+
+	server.err = errors.New("file exists")
+	require.ErrorContains(t, run("", ""), "file exists")
+
+	require.ErrorContains(t, run("nosuch", ""), "nosuch")
+	var out bytes.Buffer
+	held, err := lock.Acquire(filepath.Join(cfg.RepoPath, "lock", "fb01.lock"))
+	require.NoError(t, err)
+	require.ErrorIs(t, run("", ""), lock.ErrLocked)
+	require.NoError(t, ListFiles(cfg, &out, "Sales", ""), "it takes no lock")
+	require.NoError(t, held.Release())
+	r := repo.New(cfg.RepoPath)
+	assert.Equal(t, r.DataPath("fb01", backups[0])+"\n"+r.DataPath("fb01", backups[1])+"\n", out.String())
+
+	// A damaged backup never reaches the server.
+	server.content, server.target = nil, ""
+	require.NoError(t, os.WriteFile(r.DataPath("fb01", backups[1]), []byte("damaged"), 0o600))
+	require.ErrorIs(t, run("", ""), storage.ErrChecksum)
+	assert.Empty(t, server.target)
+}
+
+func TestRestoreWithoutBackup(t *testing.T) {
+	cfg := testConfig(t)
+	logger := slog.New(slog.DiscardHandler)
+	require.ErrorContains(t, Restore(t.Context(), logger, cfg, fakeServer{}, "Sales", "", ""), "stanza-create")
+	require.NoError(t, repo.New(cfg.RepoPath).CreateStanza("fb01"))
+	require.ErrorContains(t, Restore(t.Context(), logger, cfg, fakeServer{}, "Sales", "", ""), "no backup of Sales")
+	assert.ErrorContains(t, ListFiles(cfg, &bytes.Buffer{}, "Sales", ""), "no backup of Sales")
+}

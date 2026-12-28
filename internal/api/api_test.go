@@ -65,22 +65,15 @@ func TestGlobalFlags(t *testing.T) {
 	assert.Equal(t, "diff", c.Backup.Type)
 }
 
-func TestRunNotImplemented(t *testing.T) {
-	tests := map[string][]string{
-		"restore": {"restore", "--db", "Sales"},
-	}
-	for name, args := range tests {
-		t.Run(name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			file := filepath.Join(t.TempDir(), "fbvault.toml")
-			require.NoError(t, os.WriteFile(file, []byte("[stanza.fb01]\nsql-dsn = \"u@h\"\nspool-path = \"/spool\"\n"), 0o600))
-			args := append([]string{"-C", file, "-N", "fb01"}, args...)
-			assert.Equal(t, exitFailed, Run(t.Context(), args, "1.2.3", noEnv, &stdout, &stderr))
-			assert.Empty(t, stdout.String())
-			assert.Contains(t, stderr.String(), "level=ERROR")
-			assert.Contains(t, stderr.String(), "command="+name)
-		})
-	}
+func TestRunCommandFails(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	file := filepath.Join(t.TempDir(), "fbvault.toml")
+	require.NoError(t, os.WriteFile(file, []byte("[stanza.fb01]\nsql-dsn = \"u@h\"\nspool-path = \"/spool\"\n"), 0o600))
+	args := []string{"-C", file, "-N", "fb01", "-R", t.TempDir(), "restore", "--db", "Sales"}
+	assert.Equal(t, exitFailed, Run(t.Context(), args, "1.2.3", noEnv, &stdout, &stderr))
+	assert.Empty(t, stdout.String())
+	assert.Contains(t, stderr.String(), "level=ERROR")
+	assert.Contains(t, stderr.String(), "command=restore")
 }
 
 type brokenWriter struct{}

@@ -98,3 +98,45 @@ func TestBackupsWithoutDescription(t *testing.T) {
 	_, err = r.Backups("fb01", "Sales")
 	assert.ErrorContains(t, err, "other")
 }
+
+func TestChain(t *testing.T) {
+	r := New(t.TempDir())
+	_, err := r.Chain("fb01", "Sales", "")
+	require.ErrorContains(t, err, "no backup")
+
+	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
+	add := func(hours int, basedOn string) string {
+		b := Backup{Database: "Sales", Type: Full, BasedOn: basedOn, Start: start.Add(time.Duration(hours) * time.Hour)}
+		b.ID = NewID(b.Start, basedOn)
+		_, err := r.Add(t.Context(), "fb01", b, storage.Gzip, strings.NewReader(b.ID))
+		require.NoError(t, err)
+		return b.ID
+	}
+	full1 := add(0, "")
+	full2 := add(1, "")
+	diff1 := add(2, full1)
+	orphan := add(-1, "20260101-000000F")
+
+	for id, want := range map[string][]string{
+		"":    {full1, diff1},
+		full1: {full1},
+		full2: {full2},
+		diff1: {full1, diff1},
+	} {
+		chain, err := r.Chain("fb01", "Sales", id)
+		require.NoError(t, err)
+		ids := []string{}
+		for _, b := range chain {
+			ids = append(ids, b.ID)
+			var data strings.Builder
+			require.NoError(t, r.Read(t.Context(), "fb01", b, &data))
+			assert.Equal(t, b.ID, data.String())
+			assert.FileExists(t, r.DataPath("fb01", b))
+		}
+		assert.Equal(t, want, ids, id)
+	}
+	_, err = r.Chain("fb01", "Sales", orphan)
+	require.ErrorContains(t, err, "20260101-000000F is not in the repository")
+	_, err = r.Chain("fb01", "Sales", "nosuch")
+	assert.ErrorContains(t, err, "nosuch")
+}

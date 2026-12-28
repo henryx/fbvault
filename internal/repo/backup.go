@@ -167,3 +167,51 @@ func folderName(database string) string {
 	}
 	return name.String()
 }
+
+// Chain returns the backups to restore, in order, for the one with an ID, or
+// for the latest one if id is empty.
+func (r *Repo) Chain(stanza, database, id string) ([]Backup, error) {
+	backups, err := r.Backups(stanza, database)
+	if err != nil {
+		return nil, err
+	}
+	if len(backups) == 0 {
+		return nil, fmt.Errorf("no backup of %s in the repository", database)
+	}
+	last := backups[len(backups)-1]
+	if id != "" {
+		if last, err = find(backups, id); err != nil {
+			return nil, err
+		}
+	}
+	if last.BasedOn == "" {
+		return []Backup{last}, nil
+	}
+	full, err := find(backups, last.BasedOn)
+	if err != nil {
+		return nil, fmt.Errorf("the backup %s needs another one: %w", last.ID, err)
+	}
+	return []Backup{full, last}, nil
+}
+
+func find(backups []Backup, id string) (Backup, error) {
+	i := slices.IndexFunc(backups, func(b Backup) bool { return b.ID == id })
+	if i < 0 {
+		return Backup{}, fmt.Errorf("the backup %s is not in the repository", id)
+	}
+	return backups[i], nil
+}
+
+// DataPath returns the path of the data of a backup.
+func (r *Repo) DataPath(stanza string, b Backup) string {
+	return filepath.Join(r.databaseFolder(stanza, b.Database), b.ID, b.Name)
+}
+
+// Read writes the data of a backup to dst, uncompressed, and checks its
+// checksum: what it wrote is good only if it returns no error.
+func (r *Repo) Read(ctx context.Context, stanza string, b Backup, dst io.Writer) error {
+	if err := storage.Read(ctx, filepath.Join(r.databaseFolder(stanza, b.Database), b.ID), b.File, dst); err != nil {
+		return fmt.Errorf("read the backup %s: %w", b.ID, err)
+	}
+	return nil
+}

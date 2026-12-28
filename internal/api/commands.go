@@ -14,10 +14,7 @@ import (
 	"fbvault/internal/job"
 )
 
-var (
-	errNotImplemented = errors.New("not implemented yet")
-	errUnknownCommand = errors.New("unknown command")
-)
+var errUnknownCommand = errors.New("unknown command")
 
 // buildVersion is the version of the binary, as a type that kong can pass to
 // the commands.
@@ -69,7 +66,12 @@ type restoreCmd struct {
 }
 
 // Run is called by kong.
-func (*restoreCmd) Run() error { return errNotImplemented }
+func (r *restoreCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
+	if r.ListFiles {
+		return job.ListFiles(cfg, stdout, r.DB, r.Set)
+	}
+	return job.Restore(ctx, logger, cfg, newServer(cfg), r.DB, r.Set, r.Target)
+}
 
 type stanzaCreateCmd struct{}
 
