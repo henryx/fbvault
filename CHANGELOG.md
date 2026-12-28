@@ -7,6 +7,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-29
+
 ### Fixed
 
 - `backup` refuses a database made of more than one file. `nbackup` copies only the first one, so the backup was incomplete, and

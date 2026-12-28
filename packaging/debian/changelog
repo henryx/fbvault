@@ -1,3 +1,9 @@
+fbvault (0.1.1-1) unstable; urgency=high
+
+  * Refuse databases with more than one file, whose backups were incomplete.
+
+ -- Enrico Bianchi <enrico.bianchi@gmail.com>  Tue, 29 Dec 2026 00:10:00 +0100
+
 fbvault (0.1.0-1) unstable; urgency=medium
 
   * First version.

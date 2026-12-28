@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           fbvault
-Version:        0.1.0
+Version:        0.1.1
 Release:        1%{?dist}
 Summary:        Back up and restore Firebird databases
 
@@ -59,5 +59,8 @@ go test ./...
 %dir %{_sysconfdir}/fbvault
 
 %changelog
+* Tue Dec 29 2026 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.1.1-1
+- Refuse databases with more than one file, whose backups were incomplete
+
 * Mon Dec 28 2026 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.1.0-1
 - First version
