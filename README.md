@@ -28,10 +28,11 @@ $ sudo dnf install ./fbvault-*.rpm     # Fedora
 $ sudo apt install ./fbvault_*.deb     # Debian
 ```
 
-- A package installs `fbvault`, its man page (`man fbvault`), this README, the changelog, the licences, and the empty folder `/etc/fbvault` for the [configuration file](#configuration). Removing the package keeps a configuration file you put there.
-- `make rpm` and `make deb` build them from source, into `dist/packages`. They need Go, and `docker` or `podman`: the build runs in a container of the distribution, so its packaging tools need not be installed. The last commit is packaged, not uncommitted changes; `PKG_REF=<commit or tag>` packages another one. Between two versions the package version has the number of commits and the hash (`0.2.0^3.gabc1234` or `0.2.0+git3.gabc1234`), so the next version replaces it.
-- The Go modules FBVault is built with are bundled in the source package, since Debian doesn't have them all; the packages build without network access, and declare the modules' licences.
-- The packages are not signed. `dnf` and `apt` install them anyway; plain `rpm -i` on Fedora needs `--nosignature`.
+Each package installs `fbvault`, its man page (`man fbvault`), this README, the changelog and the licences. It also creates the empty folder `/etc/fbvault` for the [configuration file](#configuration); if you put one there, removing the package keeps it. The packages are not signed: `dnf` and `apt` install them anyway, while plain `rpm -i` on Fedora needs `--nosignature`.
+
+To build the packages from source, run `make rpm` or `make deb`, which write them to `dist/packages`. You need Go, and `docker` or `podman`: the build runs in a container of the distribution, so you don't have to install its packaging tools. It packages the last commit, without uncommitted changes; to package another one, add `PKG_REF=<commit or tag>`. The version of a package built between two releases includes the number of commits and the hash, as in `0.2.0^3.gabc1234` for Fedora or `0.2.0+git3.gabc1234` for Debian, so the next release replaces it.
+
+The source package bundles the Go modules that FBVault is built with, since Debian doesn't have them all. The packages therefore build without network access, and they declare the licences of the modules.
 
 ## Container image
 
@@ -55,17 +56,17 @@ $ docker run --rm \
 
 On a host with SELinux, such as Fedora, add the option `z` to each mount (`:ro,z` and `:z`), so that the container may use the folder.
 
-- **Configuration:** mount the file at `/etc/fbvault/fbvault.toml`, read-only, or give every setting as a `FBVAULT_*` variable (see [Configuration](#configuration)). Pass the Firebird password as a variable.
-- **Spool folder:** mount it at `spool-local-path`, which is simplest at the same path as on the host. The user `65532` must read and delete the files Firebird writes there, so give it access, with a default ACL for the files to come:
+Mount the configuration file read-only at `/etc/fbvault/fbvault.toml`, or give every setting as a `FBVAULT_*` variable (see [Configuration](#configuration)). In both cases, pass the Firebird password as a variable. In `sql-dsn`, name the server as the container reaches it, with a host name or address on the container's network: `localhost` is the container itself, unless you run it with `--network host`.
 
-  ```sh
-  setfacl -m u:65532:rwx -m d:u:65532:rwx /srv/firebird/spool
-  ```
+Mount the spool folder at `spool-local-path`; it is simplest to use the same path as on the host. The user `65532` must read and delete the files that Firebird writes there, so give it access, with a default ACL for the files to come:
 
-  Or run the container as a user that already has access, with `--user UID:GID`.
-- **Lock:** the stanza lock is in the repository (see [Concurrent commands](#concurrent-commands)), so there is nothing more to mount. If you set `lock-path`, mount a folder of the host there, writable by the user: a folder inside the container is lost when it ends, and two containers would not see each other's lock.
-- **Repository:** mount the repository folder at `repo-path`, writable by the user.
-- **Firebird:** `sql-dsn` names the server as the container reaches it: a host name or address on the container's network, not `localhost` (unless with `--network host`).
+```sh
+setfacl -m u:65532:rwx -m d:u:65532:rwx /srv/firebird/spool
+```
+
+Alternatively, run the container as a user that already has access, with `--user UID:GID`.
+
+Mount the repository folder at `repo-path`, writable by the same user. It also holds the stanza lock (see [Concurrent commands](#concurrent-commands)), so there is nothing more to mount. If you set `lock-path`, however, mount a folder of the host there too, also writable by the user: a folder inside the container is lost when it ends, and two containers would not see each other's lock.
 
 ## Repository
 
@@ -221,10 +222,13 @@ The database stays online. The Firebird server makes the backup with `nbackup`, 
 
 Each backup has an ID, made of its start time in UTC and its type: `20261217-150000F` is a full backup, and `20261217-150000F_20261218-150000D` a differential one based on it.
 
-- Without a full backup in the repository, `diff` makes a full one and logs a warning.
-- Firebird bases a differential backup on the last level 0 backup of the database, whoever made it. If that one isn't in the repository, because someone ran `nbackup` by hand, `diff` fails and asks for a new full backup.
-- An encrypted database stays encrypted in the backup. FBVault doesn't store its key, which you need to open the restored database.
-- The Firebird user must be `SYSDBA`, the owner of the database, or, from Firebird 4, have the system privilege `USE_NBACKUP_UTILITY`.
+The Firebird user that makes the backup must be `SYSDBA` or the owner of the database. From Firebird 4, a user with the system privilege `USE_NBACKUP_UTILITY` can make it too.
+
+A differential backup needs a full one to start from. If the repository has none yet, `diff` makes a full backup instead and logs a warning. Firebird always starts from the last level 0 backup of the database, whoever made it, so if someone has run `nbackup` by hand in the meantime, the repository doesn't have the backup that the differential one would need. In that case `diff` fails and asks for a new full backup.
+
+Other programs can keep working on the database during a backup, as long as they connect through the server. A program that opens the file directly, with Firebird's embedded engine, locks it, and the backup fails with `Database already opened with engine instance, incompatible with current`. To avoid this, close that program and connect with the server's name before the path: `isql localhost:/srv/firebird/sales.fdb`, not `isql /srv/firebird/sales.fdb`.
+
+If the database is encrypted, its backup is encrypted too. FBVault doesn't store the key, so keep it safe: without it you can't open the restored database.
 
 ### Restore
 
@@ -315,10 +319,11 @@ $ fbvault --stanza fb01 cancel
 
 It has no flags of its own. It asks the running backup or restore of the stanza to stop, waits until it has, and fails if none is running or if it ends by itself first. It works through the repository, so it can run on another host or in another container. The cancelled command deletes its files from the spool folder, stores nothing in the repository, and ends with exit code `1`. Ctrl-C does the same.
 
-Firebird has no way to stop `nbackup`, so if the server is already working, it goes on by itself to the end:
+Firebird has no way to stop `nbackup`, so if the server is already working, it goes on by itself to the end.
 
-- **Backup:** the database stays online and nothing is left behind, but until the server has finished another backup of that database fails. Firebird also records the backup in its history: after cancelling a full one, `diff` fails and asks for a new full backup.
-- **Restore:** the server can leave a database at the target, complete or not. Wait until the server has finished, then delete it.
+After a cancelled backup, the database stays online and nothing is left behind, but another backup of that database fails until the server has finished. Firebird also records the cancelled backup in its history, so if it was a full one, the next `diff` fails and asks for a new full backup.
+
+After a cancelled restore, the server can leave a database at the target, complete or not. Wait until the server has finished, then delete it.
 
 ### Delete
 
@@ -361,10 +366,9 @@ retention-full = 4
 expire-auto = true
 ```
 
-- After a successful `backup`, the old backups of the same database expire, as with `expire --db`. Those of other databases stay. If the backup fails or is cancelled, nothing is deleted.
-- If the backup succeeds but an old one can't be deleted, the command ends with exit code `1`, and the error says that the new backup is stored. [`status`](#status) shows the backup as `completed`.
-- With `repo-expire-auto` but without `repo-retention-full`, `backup` ends with exit code `2` before it starts.
-- On the command line, `--repo-expire-auto` turns it on for one backup, and `--repo-expire-auto=false` turns it off.
+After each successful `backup`, the old backups of the same database expire, as if you had run `expire --db`; those of other databases stay. If the backup fails or is cancelled, nothing is deleted. To change this for a single backup, use `--repo-expire-auto` to turn it on, or `--repo-expire-auto=false` to turn it off.
+
+`repo-expire-auto` needs `repo-retention-full`: without it, `backup` ends with exit code `2` before it starts. If the backup succeeds but an old one can't be deleted, the command ends with exit code `1`, and the error says that the new backup is stored. [`status`](#status) then shows the backup as `completed`.
 
 Like `delete`, it works only on the repository.
 
