@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"syscall"
 
 	"fbvault/internal/storage"
@@ -16,7 +15,7 @@ const deletedBackup = ".deleted" // the backup being deleted
 
 // Delete deletes a backup. It disappears from the repository at once, even if
 // the command is then interrupted. The caller must have the lock of the stanza,
-// and delete the differential backups before their full one.
+// and delete the backups that need this one before it.
 func (r *Repo) Delete(stanza string, b Backup) error {
 	folder := r.databaseFolder(stanza, b.Database)
 	if err := cleanFolder(folder); err != nil {
@@ -49,33 +48,4 @@ func cleanFolder(folder string) error {
 		}
 	}
 	return nil
-}
-
-// DependsOn returns the differential backups based on a backup.
-func DependsOn(backups []Backup, id string) []Backup {
-	var dependents []Backup
-	for _, b := range backups {
-		if b.BasedOn == id {
-			dependents = append(dependents, b)
-		}
-	}
-	return dependents
-}
-
-// Expired returns which of the backups of a database, by start time, to delete
-// to keep only the last full ones, as many as keep, and those based on them.
-func Expired(backups []Backup, keep int) []Backup {
-	kept := make(map[string]bool, keep)
-	for _, b := range slices.Backward(backups) {
-		if b.Type == Full && len(kept) < keep {
-			kept[b.ID] = true
-		}
-	}
-	var expired []Backup
-	for _, b := range backups {
-		if !kept[b.ID] && !kept[b.BasedOn] {
-			expired = append(expired, b)
-		}
-	}
-	return expired
 }

@@ -21,9 +21,9 @@ import (
 func addBackups(t *testing.T, cfg *config.Config, databases ...string) (full1, diff1, full2 string) {
 	t.Helper()
 	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
-	full1 = repo.NewID(start, "")
-	diff1 = repo.NewID(start.Add(time.Hour), full1)
-	full2 = repo.NewID(start.Add(2*time.Hour), "")
+	full1 = repo.NewID(repo.Full, start, "")
+	diff1 = repo.NewID(repo.Diff, start.Add(time.Hour), full1)
+	full2 = repo.NewID(repo.Full, start.Add(2*time.Hour), "")
 	for _, database := range databases {
 		for _, b := range []repo.Backup{
 			{ID: full1, Type: repo.Full, Start: start},
@@ -100,4 +100,24 @@ func TestDeleteOrder(t *testing.T) {
 	var logs strings.Builder
 	require.NoError(t, Delete(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), cfg, "Sales", full1, true))
 	assert.Less(t, strings.Index(logs.String(), "id="+diff1+"\n"), strings.Index(logs.String(), "id="+full1+"\n"))
+}
+
+// Each backup goes after those that need it, even if the clock went back.
+func TestDeleteOrderOfChain(t *testing.T) {
+	cfg := backupConfig(t)
+	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
+	for _, b := range []repo.Backup{
+		{ID: "F", Type: repo.Full, Start: start},
+		{ID: "I1", Type: repo.Incr, BasedOn: "F", Start: start.Add(2 * time.Hour)},
+		{ID: "I2", Type: repo.Incr, BasedOn: "I1", Start: start.Add(time.Hour)},
+	} {
+		b.Database = "Sales"
+		_, err := repo.New(cfg.RepoPath).Add(t.Context(), cfg.Stanza, b, "none", strings.NewReader("data"))
+		require.NoError(t, err)
+	}
+	var logs strings.Builder
+	require.NoError(t, Delete(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), cfg, "Sales", "F", true))
+	assert.Less(t, strings.Index(logs.String(), "id=I2"), strings.Index(logs.String(), "id=I1"))
+	assert.Less(t, strings.Index(logs.String(), "id=I1"), strings.Index(logs.String(), "id=F"))
+	assert.Empty(t, listed(t, cfg, "Sales"))
 }

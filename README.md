@@ -6,7 +6,7 @@ FBVault is a tool that backs up and restores Firebird databases, inspired from [
 
 ## Features
 
-- Backs up and restores a Firebird database: full and differential backups, and restores of a backup chain
+- Backs up and restores a Firebird database: full, differential and incremental backups, and restores of a backup chain
 - Reports the status of backups and restores, and lists the backups in the repository and the backup history Firebird keeps
 - Cancels running jobs, deletes backups, and expires the old ones
 - Reads settings from a TOML configuration file, environment variables and command-line flags
@@ -88,7 +88,7 @@ fbvault [global flags] <command> [flags]
 
 | Command | Does | Section |
 |---|---|---|
-| `backup` | backs up a database: full or differential | [Backup](#backup) |
+| `backup` | backs up a database: full, differential or incremental | [Backup](#backup) |
 | `restore` | restores a database from its backup chain, to the latest backup or a chosen one | [Restore](#restore) |
 | `list` | lists the backups in the repository | [List](#list) |
 | `info` | shows the backup history that Firebird keeps for a database | [Info](#info) |
@@ -167,7 +167,7 @@ A stanza doesn't have to be in the file, if flags and variables give all the set
 | `lock-path` | `-X` | `[stanza.NAME]` | a folder for the [stanza lock](#concurrent-commands) | in the repository |
 | `repo-type` | `-T` | `type` in `[stanza.NAME.repo]` | where the repository is; only `local`, a folder | `local` |
 | `repo-path` | `-R` | `path` in `[stanza.NAME.repo]` | the repository folder; stanzas can share it | `/var/lib/fbvault` |
-| `repo-retention-full` | `-F` | `retention-full` in `[stanza.NAME.repo]` | how many full backups of each database to keep, with their differential ones (see [Expire](#expire)): a number, 1 or more | keep all |
+| `repo-retention-full` | `-F` | `retention-full` in `[stanza.NAME.repo]` | how many full backups of each database to keep, with the backups based on them (see [Expire](#expire)): a number, 1 or more | keep all |
 | `repo-expire-auto` | `-E` | `expire-auto` in `[stanza.NAME.repo]` | whether each `backup` then [expires](#expire) the old backups of its database: `true` or `false` | `false` |
 
 Give `sql-password` as an environment variable, or in a configuration file that only the user running FBVault can read: other users of the host can see the flags of a running command.
@@ -185,7 +185,7 @@ sudo setfacl -m u:firebird:rwx,u:backup:rwx -m d:u:firebird:rwx,d:u:backup:rwx /
 
 Here the server runs as `firebird` and FBVault as `backup`. If Firebird runs in a container, use the UID it has there instead of the name: `84` for the user `firebird` of the official image, though its server runs as root by default, and root needs no entry. `stanza-create` checks the access in both directions.
 
-The spool folder needs room for the largest database, uncompressed, and for a restore also for its differential backup.
+The spool folder needs room for the largest database, uncompressed, and for a restore also for the other backups of the chain, uncompressed too.
 
 ## Commands
 
@@ -206,25 +206,31 @@ Running it again repeats the checks and keeps the backups, which is useful after
 ```text
 $ fbvault --stanza fb01 backup --db Sales --type full
 $ fbvault --stanza fb01 backup --db Sales
+$ fbvault --stanza fb01 backup --db Sales --type incr
 ```
 
 | Flag | Meaning |
 |---|---|
 | `-d`, `--db NAME` | the database: an alias in the server's `databases.conf`, or its path on the server; required |
-| `-t`, `--type full\|diff` | the type of backup; default `diff` |
+| `-t`, `--type full\|diff\|incr` | the type of backup; default `diff` |
 
 | Type | Contains | `nbackup` level | Needs to restore |
 |---|---|---|---|
 | `full` | the whole database | 0 | nothing else |
 | `diff` | the pages changed since the last full backup | 1 | that full backup |
+| `incr` | the pages changed since the last backup, of any type | one more than that backup | that backup, and all those it needs |
 
 The database stays online. The Firebird server makes the backup with `nbackup`, through its Services API, and writes it to the spool folder. FBVault then stores it in the repository with its SHA-256 checksum, compressed if `compress-type` says so, and deletes it from the spool folder.
 
-Each backup has an ID, made of its start time in UTC and its type: `20261217-150000F` is a full backup, and `20261217-150000F_20261218-150000D` a differential one based on it.
+Each backup has an ID, made of its start time in UTC and its type: `20261217-150000F` is a full backup, and `20261217-150000F_20261218-150000D` a differential one based on it. An incremental backup ends in `I`, and its ID also starts with that of the full backup of its chain: `20261217-150000F_20261219-150000I`.
 
 The Firebird user that makes the backup must be `SYSDBA` or the owner of the database. From Firebird 4, a user with the system privilege `USE_NBACKUP_UTILITY` can make it too.
 
 A differential backup needs a full one to start from. If the repository has none yet, `diff` makes a full backup instead and logs a warning. Firebird always starts from the last level 0 backup of the database, whoever made it, so if someone has run `nbackup` by hand in the meantime, the repository doesn't have the backup that the differential one would need. In that case `diff` fails and asks for a new full backup.
+
+An incremental backup continues the chain from the newest backup in the repository, whatever its type. With a full backup on Sunday and an incremental one on each other day, that of Wednesday contains only the changes since Tuesday, and restoring it takes the four backups from Sunday to Wednesday. Incremental backups are smaller than differential ones, but if one is damaged, all the later ones of its chain are useless. A `diff` starts again from the full backup, so making one now and then keeps the chains short: the `incr` after it is based on it.
+
+Without a full backup in the repository, `incr` makes one too. It fails, and stores nothing, if Firebird doesn't start from the newest backup in the repository: for example because someone made one by hand, a backup was cancelled or deleted, or the database was restored. The error then says which type to make instead. If that is `diff` and it fails too, make a full backup.
 
 Other programs can keep working on the database during a backup, as long as they connect through the server. A program that opens the file directly, with Firebird's embedded engine, locks it, and the backup fails with `Database already opened with engine instance, incompatible with current`. To avoid this, close that program and connect with the server's name before the path: `isql localhost:/srv/firebird/sales.fdb`, not `isql /srv/firebird/sales.fdb`.
 
@@ -244,11 +250,11 @@ $ fbvault --stanza fb01 restore --db Sales --set 20261217-150000F --list-files
 | `-t`, `--target PATH` | where the server creates the database; default its original path |
 | `-f`, `--list-files` | print the paths of the files of the backup chain in the repository, one for each line, and restore nothing |
 
-FBVault finds the backups the chosen one needs, checks their checksums, and copies them to the spool folder; the Firebird server then restores them from there. The database goes back to the moment of the chosen backup: later changes are not in it.
+FBVault finds the backups the chosen one needs, back to the full one, checks their checksums, and copies them to the spool folder; the Firebird server then restores them from there. The database goes back to the moment of the chosen backup: later changes are not in it.
 
 A restore never overwrites a database: if the target exists, the command fails. If the server fails during a restore, for example because its disk is full, it can leave an incomplete database at the target: delete it before trying again. To replace a database, restore it to a new path, check it, then point its alias in `databases.conf` to the new file.
 
-Once a restored database has taken the place of the original, make a new full backup of it. Firebird records a backup in the history of the database only when it is complete, so the restored copy doesn't know the full backup it comes from: the next `diff` is based on an older full backup, which may expire sooner, or fails if there is none.
+Once a restored database has taken the place of the original, make a new full backup of it. Firebird records a backup in the history of the database only when it is complete, so the restored copy doesn't know the backup it comes from. If that was a full one, the next `diff` is based on an older full backup, which may expire sooner, or fails if there is none; `incr` fails after any restore.
 
 ### Security database
 
@@ -268,7 +274,7 @@ The server always uses this database, so it can't be restored in place. Restore 
 $ fbvault --stanza fb01 restore --db security.db --target /srv/firebird/data/security_restored.fdb
 ```
 
-Then stop the server, keep a copy of its security database (`security3.fdb`, `security4.fdb` or `security5.fdb`, after the version of Firebird), and put the restored file in its place, with the same owner and permissions. Once the server is running again, it has the users and passwords of the moment of the backup, including that of `SYSDBA`. Make a new full backup then, because `diff` fails until there is one.
+Then stop the server, keep a copy of its security database (`security3.fdb`, `security4.fdb` or `security5.fdb`, after the version of Firebird), and put the restored file in its place, with the same owner and permissions. Once the server is running again, it has the users and passwords of the moment of the backup, including that of `SYSDBA`. Then make a new full backup, as after [any restore](#restore) that replaces a database.
 
 ### List
 
@@ -277,6 +283,7 @@ $ fbvault --stanza fb01 list
 DATABASE  ID                                 TYPE  START                 DURATION  SIZE     STORED
 Sales     20261217-150000F                   full  2026-12-17T15:00:00Z  42s       1.8 GiB  412 MiB
 Sales     20261217-150000F_20261218-150000D  diff  2026-12-18T15:00:00Z  3s        96 MiB   21 MiB
+Sales     20261217-150000F_20261219-150000I  incr  2026-12-19T15:00:00Z  1s        12 MiB   3 MiB
 ```
 
 | Flag | Meaning |
@@ -286,7 +293,7 @@ Sales     20261217-150000F_20261218-150000D  diff  2026-12-18T15:00:00Z  3s     
 
 `list` reads only the repository: it doesn't connect to the server and takes no lock. Backups are sorted by database, then by start time, in UTC. `SIZE` is the size of the backup before compression, `STORED` its size in the repository. Without backups it prints only the header, or `[]`.
 
-With `--output json` it prints an array with an object for each backup, which has what `backup.json` has: `id`, `type`, `database`, `based-on` (only for `diff`), `guid`, `server`, `start`, `stop`, `file`, `compress-type`, `size` and `stored-size` in bytes, and `sha256`.
+With `--output json` it prints an array with an object for each backup, which has what `backup.json` has: `id`, `type`, `database`, `based-on` (the backup just before it in the chain; not for `full`), `guid`, `server`, `start`, `stop`, `file`, `compress-type`, `size` and `stored-size` in bytes, and `sha256`.
 
 ### Info
 
@@ -343,7 +350,7 @@ It has no flags of its own. It asks the running backup or restore of the stanza 
 
 Firebird has no way to stop `nbackup`, so if the server is already working, it goes on by itself to the end.
 
-After a cancelled backup, the database stays online and nothing is left behind, but another backup of that database fails until the server has finished. Firebird also records the cancelled backup in its history, so if it was a full one, the next `diff` fails and asks for a new full backup.
+After a cancelled backup, the database stays online and nothing is left behind, but another backup of that database fails until the server has finished. Firebird also records the cancelled backup in its history, so if it was a full one, the next `diff` fails and asks for a new full backup. An `incr` can fail too, if it would be based on the cancelled backup, and its error says which type to make instead.
 
 After a cancelled restore, the server can leave a database at the target, complete or not. Wait until the server has finished, then delete it.
 
@@ -358,11 +365,11 @@ $ fbvault --stanza fb01 delete --db Sales --set 20261217-150000F --cascade
 |---|---|
 | `-d`, `--db NAME` | the database, as it was named in the backup; required |
 | `-s`, `--set ID` | the backup to delete; required |
-| `-c`, `--cascade` | with a full backup, delete also the differential ones based on it |
+| `-c`, `--cascade` | delete also the backups that need it |
 
-A differential backup is useless without its full one. Without `--cascade`, deleting a full backup that has differential ones fails, and prints which they are. `delete` doesn't ask for confirmation.
+A differential or incremental backup is useless without those it is based on. Without `--cascade`, deleting a backup that others need, directly or not, fails and prints which they are. With it they are deleted too, the newest first. `delete` doesn't ask for confirmation.
 
-`delete` works only on the repository, and doesn't connect to the server. The backup stays in the history that Firebird keeps, where [`info`](#info) shows it without an ID. After deleting the last full backup made of a database, `diff` needs a new full one.
+`delete` works only on the repository, and doesn't connect to the server. The backup stays in the history that Firebird keeps, where [`info`](#info) shows it without an ID. After deleting the last full backup made of a database, `diff` needs a new full one; after deleting the last differential one, `incr` may need a new `diff`.
 
 ### Expire
 
@@ -376,7 +383,7 @@ $ fbvault --stanza fb01 --repo-retention-full 4 expire
 | `-d`, `--db NAME` | only the backups of this database; default all the databases of the stanza |
 | `-n`, `--dry-run` | print the backups it would delete, as [`list`](#list) does, and delete nothing |
 
-For each database, `expire` keeps the newest full backups, as many as `repo-retention-full` says, and the differential ones based on them. It deletes the others. With one full backup a week and `repo-retention-full = 4`, for example, there are always at least three weeks to go back to. A database that is no longer backed up keeps its last backups.
+For each database, `expire` keeps the newest full backups, as many as `repo-retention-full` says, and all the backups of their chains. It deletes the others, so a chain is kept or deleted as a whole. With one full backup a week and `repo-retention-full = 4`, for example, there are always at least three weeks to go back to. A database that is no longer backed up keeps its last backups.
 
 Without `repo-retention-full`, `expire` deletes nothing and ends with exit code `2`.
 
