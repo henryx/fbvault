@@ -7,6 +7,16 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The settings of agents, which will back up Firebird servers on other machines: `stanza-key`, `allow-restore`, `agent-*` and
+  `tls-agent-*`, with the command `agent`. FBVault only checks them for now: agents are not available yet.
+
+### Changed
+
+- The commands require only the settings they use: those that read only the repository, such as `list`, `verify` and `expire`, no
+  longer need `sql-dsn` and `spool-path`, and `info` no longer needs `spool-path`.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

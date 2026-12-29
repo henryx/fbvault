@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -45,11 +46,11 @@ func Run(ctx context.Context, args []string, version string, lookupEnv func(stri
 	}
 
 	name := parsed.Selected().Name
-	cfg, err := loadConfig(ctx, name, c.Config, globalFlags(parsed), lookupEnv)
+	cfg, level, err := loadConfig(ctx, &c, parsed, lookupEnv)
 	if err != nil {
 		return usageError(stderr, err)
 	}
-	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	logger.Debug("run command", "command", name, "version", version, "settings", cfg)
 
 	parsed.Bind(logger, cfg, buildVersion(version))
@@ -66,34 +67,70 @@ func Run(ctx context.Context, args []string, version string, lookupEnv func(stri
 	return exitOK
 }
 
-// loadConfig returns the settings of a command. The commands version and help
-// need none, so they work without a configuration, or with a wrong one: they
-// get only the log level, from its flag.
-func loadConfig(ctx context.Context, command, file string, flags map[string]string, lookupEnv func(string) (string, bool)) (*config.Config, error) {
+// loadConfig returns the settings of a command: a *config.AgentConfig for agent
+// and a *config.Config for the others, and how much to log. The commands
+// version and help need none, so they work without a configuration, or with a
+// wrong one: they get only the log level, from its flag.
+func loadConfig(ctx context.Context, c *cli, parsed *kong.Context, lookupEnv func(string) (string, bool)) (slog.LogValuer, slog.Level, error) {
+	command, flags := parsed.Selected().Name, globalFlags(parsed)
 	if command != "version" && command != "help" {
-		if _, ok := flags["config"]; ok && file == "" {
-			return nil, errors.New("--config: must not be empty")
+		if _, ok := flags["config"]; ok && c.Config == "" {
+			return nil, 0, errors.New("--config: must not be empty")
 		}
-		return config.Load(ctx, config.Sources{File: file, Flags: flags, LookupEnv: lookupEnv})
+		src := config.Sources{File: c.Config, Flags: flags, LookupEnv: lookupEnv}
+		if command == "agent" {
+			maps.Copy(flags, givenFlags(parsed, parsed.Selected().Flags))
+			cfg, err := config.LoadAgent(ctx, src)
+			if err != nil {
+				return nil, 0, err
+			}
+			return cfg, cfg.LogLevel, nil
+		}
+		cfg, err := config.Load(ctx, src, usesOf(command, c))
+		if err != nil {
+			return nil, 0, err
+		}
+		return cfg, cfg.LogLevel, nil
 	}
 	if err := config.CheckFlags(flags); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	cfg := &config.Config{}
 	if level, ok := flags["log-level"]; ok {
 		if err := cfg.LogLevel.UnmarshalText([]byte(level)); err != nil {
-			return nil, fmt.Errorf("--log-level: %w", err)
+			return nil, 0, fmt.Errorf("--log-level: %w", err)
 		}
 	}
-	return cfg, nil
+	return cfg, cfg.LogLevel, nil
+}
+
+// usesOf returns what a command uses, which tells the settings it needs.
+func usesOf(command string, c *cli) config.Uses {
+	switch command {
+	case "list", "verify", "status", "cancel", "delete", "expire":
+		return config.UsesRepository
+	case "info":
+		return config.UsesServer
+	case "restore":
+		if c.Restore.ListFiles {
+			return config.UsesRepository
+		}
+	}
+	return config.UsesFiles
 }
 
 // globalFlags returns the values of the global flags on the command line, by
 // name.
 func globalFlags(parsed *kong.Context) map[string]string {
+	return givenFlags(parsed, parsed.Model.Flags)
+}
+
+// givenFlags returns the values of those of some flags that are on the command
+// line, by name.
+func givenFlags(parsed *kong.Context, of []*kong.Flag) map[string]string {
 	flags := make(map[string]string)
 	for _, path := range parsed.Path {
-		if path.Flag != nil && slices.Contains(parsed.Model.Flags, path.Flag) {
+		if path.Flag != nil && slices.Contains(of, path.Flag) {
 			flags[path.Flag.Name] = fmt.Sprint(path.Flag.Target.Interface())
 		}
 	}

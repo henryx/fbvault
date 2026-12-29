@@ -119,6 +119,7 @@ fbvault [global flags] <command> [flags]
 | `expire` | deletes the backups that the retention setting doesn't keep | [Expire](#expire) |
 | `stanza-create` | creates the stanza of a Firebird server in the repository | [Create](#create) |
 | `stanza-unlock` | frees a stanza that a stuck command keeps locked | [Unlock](#unlock) |
+| `agent` | lets the machine of the repository back up the Firebird server of this one; not available yet | [Agents](#agents) |
 | `version` | prints the FBVault version | |
 | `help [command]` | prints the commands, or the flags of one command | |
 
@@ -181,9 +182,9 @@ A stanza doesn't have to be in the file, if flags and variables give all the set
 |---|---|---|---|---|
 | `log-level` | `-V` | top level | how much to log: `debug`, `info`, `warn` or `error` | `info` |
 | `stanza` | `-N` | the name of the table | the stanza: a name for the Firebird server, of letters, digits, `.`, `_` and `-` | required |
-| `sql-dsn` | `-D` | `[stanza.NAME]` | the server, as `user@host[:port]` | required; port `3050` |
+| `sql-dsn` | `-D` | `[stanza.NAME]` | the server, as `user@host[:port]` | required by the commands that use the server; port `3050` |
 | `sql-password` | `-W` | `[stanza.NAME]` | the password of the Firebird user | |
-| `spool-path` | `-P` | `[stanza.NAME]` | the spool folder, as the Firebird server sees it | required |
+| `spool-path` | `-P` | `[stanza.NAME]` | the spool folder, as the Firebird server sees it | required by the commands that use it |
 | `spool-local-path` | `-L` | `[stanza.NAME]` | the spool folder, as FBVault sees it | `spool-path` |
 | `mode` | `-M` | `[stanza.NAME]` | how to make backups: `physical`, `logical` or `archive` (see [Backup](#backup)) | `physical` |
 | `data-path` | `-A` | `[stanza.NAME]` | for `archive`: the folder of the databases, as the Firebird server sees it | the paths are the same for both |
@@ -194,8 +195,24 @@ A stanza doesn't have to be in the file, if flags and variables give all the set
 | `repo-path` | `-R` | `path` in `[stanza.NAME.repo]` | the repository folder; stanzas can share it | `/var/lib/fbvault` |
 | `repo-retention-full` | `-F` | `retention-full` in `[stanza.NAME.repo]` | how many full backups of each database to keep in each mode, with the backups based on them (see [Expire](#expire)): a number, 1 or more | keep all |
 | `repo-expire-auto` | `-E` | `expire-auto` in `[stanza.NAME.repo]` | whether each `backup` then [expires](#expire) the old backups of its database: `true` or `false` | `false` |
+| `stanza-key` | `-K` | `[stanza.NAME]` | the key that a stanza has here and in the file of its [agent](#agents): 32 characters or more | required with an agent |
+| `agent-address` | `-H` | `address` in `[stanza.NAME.agent]` | the agent on the machine of the Firebird server: a name that its certificate has | none: FBVault uses the server itself |
+| `agent-port` | `-O` | `port` in `[stanza.NAME.agent]` | the port of the agent | `8050` |
+| `agent-ca-file` | `-S` | `ca-file` in `[stanza.NAME.agent]` | the CA that signs the certificate of the agent | required with an agent |
+| `agent-cert-file` | `-I` | `cert-file` in `[stanza.NAME.agent]` | the certificate of this machine, for the agent | required with an agent |
+| `agent-key-file` | `-Y` | `key-file` in `[stanza.NAME.agent]` | the key of that certificate | required with an agent |
 
-Give `sql-password` as an environment variable, or in a configuration file that only the user running FBVault can read: other users of the host can see the flags of a running command.
+Each command requires only the settings it uses:
+
+| Command | Requires, besides `stanza` | With an [agent](#agents) |
+|---|---|---|
+| `list`, `verify`, `status`, `cancel`, `delete`, `expire`, `restore --list-files` | nothing | nothing |
+| `info` | `sql-dsn` | `stanza-key`, `agent-ca-file`, `agent-cert-file`, `agent-key-file` |
+| `backup`, `restore`, `stanza-create`, `stanza-unlock` | `sql-dsn`, `spool-path` | the same as `info` |
+
+`agent` has [settings of its own](#agents).
+
+Give `sql-password` and `stanza-key` as environment variables, or in a configuration file that only the user running FBVault can read: other users of the host can see the flags of a running command.
 
 ### Spool folder
 
@@ -211,6 +228,67 @@ sudo setfacl -m u:firebird:rwx,u:backup:rwx -m d:u:firebird:rwx,d:u:backup:rwx /
 Here the server runs as `firebird` and FBVault as `backup`. If Firebird runs in a container, use the UID it has there instead of the name: `84` for the user `firebird` of the official image, though its server runs as root by default, and root needs no entry. `stanza-create` checks the access in both directions.
 
 The spool folder needs room for the largest database, uncompressed, and for a restore also for the other backups of the chain, uncompressed too.
+
+### Agents
+
+**Not available yet:** FBVault reads and checks these settings, but `agent`, and the commands that would use an agent, then fail with exit code `1`.
+
+An agent lets FBVault back up a Firebird server on another machine without a shared folder. `fbvault agent` runs on the machine of the Firebird server; all the other commands run on the machine of the repository, and contact it. The two authenticate each other with TLS certificates, and each stanza has a key, the same on both. Make one with `openssl rand -hex 32`.
+
+On the machine of the Firebird server:
+
+```toml
+[tls-agent]
+address = "0.0.0.0"
+port = 8050
+ca-file = "/etc/fbvault/tls/ca.crt"
+cert-file = "/etc/fbvault/tls/sales.crt"
+key-file = "/etc/fbvault/tls/sales.key"
+
+[stanza.sales]
+stanza-key = "KEY-OF-SALES"
+sql-dsn = "backup@localhost:3050"
+sql-password = "PASSWORD"
+spool-path = "/srv/firebird/spool"
+allow-restore = true
+```
+
+On the machine of the repository:
+
+```toml
+[stanza.sales]
+stanza-key = "KEY-OF-SALES"
+
+[stanza.sales.agent]
+address = "sales.example.com"
+port = 8050
+ca-file = "/etc/fbvault/tls/ca.crt"
+cert-file = "/etc/fbvault/tls/repository.crt"
+key-file = "/etc/fbvault/tls/repository.key"
+
+[stanza.sales.repo]
+path = "/srv/fbvault/repo"
+```
+
+These are the settings of `agent`. Those of the table `[tls-agent]` are also flags of the command and variables, such as `FBVAULT_TLS_AGENT_PORT`:
+
+| Setting | Short | In the file | Meaning | Default |
+|---|---|---|---|---|
+| `tls-agent-address` | `-a` | `address` in `[tls-agent]` | the address to listen on | `localhost` |
+| `tls-agent-port` | `-p` | `port` in `[tls-agent]` | the port to listen on | `8050` |
+| `tls-agent-ca-file` | `-s` | `ca-file` in `[tls-agent]` | the CA that signs the certificate of the machine of the repository | required |
+| `tls-agent-cert-file` | `-i` | `cert-file` in `[tls-agent]` | the certificate of the agent | required |
+| `tls-agent-key-file` | `-y` | `key-file` in `[tls-agent]` | the key of that certificate | required |
+| `allow-restore` | | `[stanza.NAME]`, only there | whether the agent accepts restores of the stanza: `true` or `false` | `false` |
+
+`agent` serves all the stanzas of its file that have a `stanza-key`, and ignores the others. It takes their settings only from the file: `--stanza` and the settings of a stanza are errors as flags or variables, also `FBVAULT_SQL_PASSWORD`.
+
+Each setting of a stanza with an agent belongs on one of the two machines, and is an error on the other; only `stanza-key` is on both:
+
+- on the machine of the Firebird server, in the stanzas that the agent serves: `sql-dsn`, `sql-password`, `spool-path`, `spool-local-path`, `data-path`, `data-local-path` and `allow-restore`
+- on the machine of the repository: all the others, such as `mode`, `compress-type`, `lock-path` and those of the repository
+
+The commands other than `agent` refuse a stanza that has a `stanza-key` but no `agent-address`, so nobody makes a backup outside the repository by mistake on the machine of the Firebird server.
 
 ## Commands
 

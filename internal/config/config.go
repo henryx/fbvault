@@ -23,6 +23,9 @@ const defaultPort = 3050
 type Config struct {
 	LogLevel       slog.Level
 	Stanza         string
+	StanzaKey      Secret    // that the machine of the repository and the agent share
+	Agent          *Endpoint // the agent of the stanza; nil: FBVault uses the server itself
+	AllowRestore   bool      // whether an agent accepts restores; only in AgentConfig
 	SQLDSN         DSN
 	SQLPassword    Secret
 	SpoolPath      string // as the Firebird server sees it
@@ -38,9 +41,9 @@ type Config struct {
 	ExpireAuto     bool // expire the old backups after each backup
 }
 
-// LogValue returns the settings to log, without the password.
+// LogValue returns the settings to log, without the password and the key.
 func (c *Config) LogValue() slog.Value {
-	return slog.GroupValue(
+	attrs := []slog.Attr{
 		slog.String("stanza", c.Stanza),
 		slog.String("sql-dsn", c.SQLDSN.String()),
 		slog.String("spool-path", c.SpoolPath),
@@ -54,7 +57,11 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("repo-path", c.RepoPath),
 		slog.Int("repo-retention-full", c.RetentionFull),
 		slog.Bool("repo-expire-auto", c.ExpireAuto),
-	)
+	}
+	if c.Agent != nil {
+		attrs = append(attrs, c.Agent.logAttrs("agent-")...)
+	}
+	return slog.GroupValue(attrs...)
 }
 
 // Secret is a value that is not printed or logged; convert it to a string to
@@ -79,8 +86,11 @@ type DSN struct {
 	Port int
 }
 
-// String returns the DSN as user@host:port.
+// String returns the DSN as user@host:port, or nothing if there is none.
 func (d DSN) String() string {
+	if d == (DSN{}) {
+		return ""
+	}
 	return d.User + "@" + d.Address()
 }
 
@@ -119,8 +129,9 @@ var stanzaName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // setting describes a setting; its name is also that of its flag.
 type setting struct {
 	name     string
-	fallback string // the default
-	required bool
+	fallback string             // the default
+	served   bool               // of a stanza that an agent serves, in the file of the agent
+	fileOnly bool               // it has no flag and no variable
 	number   bool               // a number in the file, rather than a string
 	boolean  bool               // true or false in the file, without quotes
 	check    func(string) error // nil: any value but an empty one
@@ -142,28 +153,64 @@ const (
 	repoPath       = "repo-path"
 	retentionFull  = "repo-retention-full"
 	expireAuto     = "repo-expire-auto"
+	stanzaKey      = "stanza-key"
+	allowRestore   = "allow-restore"
+	agentAddress   = "agent-address"
+	agentPort      = "agent-port"
+	agentCAFile    = "agent-ca-file"
+	agentCertFile  = "agent-cert-file"
+	agentKeyFile   = "agent-key-file"
+
+	tlsAgentAddress  = "tls-agent-address"
+	tlsAgentPort     = "tls-agent-port"
+	tlsAgentCAFile   = "tls-agent-ca-file"
+	tlsAgentCertFile = "tls-agent-cert-file"
+	tlsAgentKeyFile  = "tls-agent-key-file"
+
+	defaultAgentPort = "8050"
 )
 
-// settings returns the settings, in the order of the README.
+// settings returns the settings of the log and of a stanza, in the order of the
+// README.
 func settings() []setting {
 	return []setting{
 		{name: logLevel, fallback: "info", check: oneOf("debug", "info", "warn", "error")},
-		{name: stanza, required: true, check: checkStanza},
-		{name: sqlDSN, required: true, check: func(s string) error { _, err := parseDSN(s); return err }},
-		{name: sqlPassword, check: func(string) error { return nil }},
-		{name: spoolPath, required: true},
-		{name: spoolLocalPath},
+		{name: stanza, check: checkStanza},
+		{name: sqlDSN, served: true, check: func(s string) error { _, err := parseDSN(s); return err }},
+		{name: sqlPassword, served: true, check: func(string) error { return nil }},
+		{name: spoolPath, served: true},
+		{name: spoolLocalPath, served: true},
 		{name: mode, fallback: "physical", check: oneOf("physical", "logical", "archive")},
-		{name: dataPath},
-		{name: dataLocalPath},
+		{name: dataPath, served: true},
+		{name: dataLocalPath, served: true},
 		{name: compressType, fallback: "none", check: oneOf("zst", "gz", "none")},
 		{name: lockPath},
 		{name: repoType, fallback: "local", check: oneOf("local")},
 		{name: repoPath, fallback: "/var/lib/fbvault"},
 		{name: retentionFull, number: true, check: func(s string) error { _, err := parseCount(s); return err }},
 		{name: expireAuto, fallback: "false", boolean: true, check: oneOf("true", "false")},
+		{name: stanzaKey, served: true, check: checkKey},
+		{name: allowRestore, served: true, fileOnly: true, boolean: true, check: oneOf("true", "false")},
+		{name: agentAddress, check: checkHost},
+		{name: agentPort, fallback: defaultAgentPort, number: true, check: checkPort},
+		{name: agentCAFile},
+		{name: agentCertFile},
+		{name: agentKeyFile},
 	}
 }
+
+// agentSettings returns the settings of the command agent itself.
+func agentSettings() []setting {
+	return []setting{
+		{name: tlsAgentAddress, fallback: "localhost", check: checkHost},
+		{name: tlsAgentPort, fallback: defaultAgentPort, number: true, check: checkPort},
+		{name: tlsAgentCAFile},
+		{name: tlsAgentCertFile},
+		{name: tlsAgentKeyFile},
+	}
+}
+
+func allSettings() []setting { return append(settings(), agentSettings()...) }
 
 func oneOf(values ...string) func(string) error {
 	return func(s string) error {
@@ -206,7 +253,7 @@ func (s setting) variable() string {
 // Defaults returns the default of each setting that has a fixed one.
 func Defaults() map[string]string {
 	defaults := make(map[string]string)
-	for _, s := range settings() {
+	for _, s := range allSettings() {
 		if s.fallback != "" {
 			defaults[s.name] = s.fallback
 		}
@@ -227,7 +274,7 @@ type Sources struct {
 
 // CheckFlags checks the values of flags, by setting.
 func CheckFlags(flags map[string]string) error {
-	for _, s := range settings() {
+	for _, s := range allSettings() {
 		if value, ok := flags[s.name]; ok {
 			if err := s.validate(value); err != nil {
 				return fmt.Errorf("--%s: %w", s.name, err)
@@ -240,15 +287,69 @@ func CheckFlags(flags map[string]string) error {
 // ErrMissing means that a command needs a setting that no source has.
 var ErrMissing = errors.New("missing required setting")
 
-// Load reads the settings. The first source that has a setting wins: flags,
-// environment variables, configuration file, default.
-func Load(ctx context.Context, src Sources) (*Config, error) {
+// Uses tells which settings of the stanza a command needs, besides its name.
+type Uses int
+
+// What a command uses.
+const (
+	UsesRepository Uses = iota // only the repository
+	UsesServer                 // also the server, or the agent
+	UsesFiles                  // also the files that the server and FBVault share, or the agent
+)
+
+// Load reads the settings of a command. The first source that has a setting
+// wins: flags, environment variables, configuration file, default.
+func Load(ctx context.Context, src Sources, uses Uses) (*Config, error) {
 	if err := CheckFlags(src.Flags); err != nil {
 		return nil, err
 	}
+	all := settings()
+	given, err := flagsAndVariables(all, src)
+	if err != nil {
+		return nil, err
+	}
+	file, err := readFile(ctx, src.File)
+	if err != nil {
+		return nil, err
+	}
+	fromFile, err := file.stanza(given[stanza])
+	if err != nil {
+		return nil, file.wrap(err)
+	}
+	if err := checkSides(origins(all, src, given, fromFile)); err != nil {
+		return nil, err
+	}
+	values := merge(all, given, fromFile)
+	if err := checkMissing(values, needed(uses, values[agentAddress] != "")...); err != nil {
+		return nil, err
+	}
+	return build(values)
+}
+
+// needed returns the settings that a command needs.
+func needed(uses Uses, hasAgent bool) []string {
+	names := []string{stanza}
+	switch {
+	case uses == UsesRepository:
+	case hasAgent:
+		names = append(names, stanzaKey, agentCAFile, agentCertFile, agentKeyFile)
+	case uses == UsesFiles:
+		names = append(names, sqlDSN, spoolPath)
+	default:
+		names = append(names, sqlDSN)
+	}
+	return names
+}
+
+// flagsAndVariables returns the values of settings in the flags, already
+// checked, and in the environment.
+func flagsAndVariables(of []setting, src Sources) (map[string]string, error) {
 	// Flags replace variables below; a wrong variable is an error even so.
 	values := make(map[string]string)
-	for _, s := range settings() {
+	for _, s := range of {
+		if s.fileOnly {
+			continue
+		}
 		// An empty variable is the same as none.
 		if value, ok := src.LookupEnv(s.variable()); ok && value != "" {
 			if err := s.validate(value); err != nil {
@@ -260,34 +361,55 @@ func Load(ctx context.Context, src Sources) (*Config, error) {
 			values[s.name] = value
 		}
 	}
+	return values, nil
+}
 
-	fromFile, err := readFile(ctx, src.File, values[stanza])
-	if err != nil {
-		return nil, err
-	}
-	var missing []string
-	for _, s := range settings() {
-		if _, ok := values[s.name]; ok {
-			continue
+// origins tells, for errors, where each setting that a source has comes from.
+func origins(of []setting, src Sources, given, fromFile map[string]string) map[string]string {
+	from := make(map[string]string)
+	for _, s := range of {
+		if _, ok := src.Flags[s.name]; ok {
+			from[s.name] = "--" + s.name
+		} else if _, ok := given[s.name]; ok {
+			from[s.name] = s.variable()
+		} else if _, ok := fromFile[s.name]; ok {
+			from[s.name] = s.name + " in the configuration file"
 		}
-		if value, ok := fromFile[s.name]; ok {
+	}
+	return from
+}
+
+// merge returns the values of settings: those given, then those of the file,
+// then the defaults. It leaves out those that have none.
+func merge(of []setting, given, fromFile map[string]string) map[string]string {
+	values := make(map[string]string)
+	for _, s := range of {
+		if value, ok := given[s.name]; ok {
 			values[s.name] = value
-		} else if s.required {
-			missing = append(missing, s.name)
-		} else {
+		} else if value, ok := fromFile[s.name]; ok {
+			values[s.name] = value
+		} else if s.fallback != "" {
 			values[s.name] = s.fallback
 		}
 	}
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("%w: %s", ErrMissing, strings.Join(missing, ", "))
-	}
-	return build(values)
+	return values
 }
 
-// build makes a Config of checked values.
+// checkMissing returns an ErrMissing with the names that have no value.
+func checkMissing(values map[string]string, names ...string) error {
+	missing := slices.DeleteFunc(names, func(name string) bool { _, ok := values[name]; return ok })
+	if len(missing) > 0 {
+		return fmt.Errorf("%w: %s", ErrMissing, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+// build makes a Config of checked values, some of which may be missing.
 func build(values map[string]string) (*Config, error) {
 	c := &Config{
 		Stanza:         values[stanza],
+		StanzaKey:      Secret(values[stanzaKey]),
+		AllowRestore:   values[allowRestore] == "true",
 		SQLPassword:    Secret(values[sqlPassword]),
 		SpoolPath:      values[spoolPath],
 		SpoolLocalPath: values[spoolLocalPath],
@@ -310,8 +432,17 @@ func build(values map[string]string) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", logLevel, err)
 	}
 	var err error
-	if c.SQLDSN, err = parseDSN(values[sqlDSN]); err != nil {
-		return nil, fmt.Errorf("%s: %w", sqlDSN, err)
+	if dsn := values[sqlDSN]; dsn != "" {
+		if c.SQLDSN, err = parseDSN(dsn); err != nil {
+			return nil, fmt.Errorf("%s: %w", sqlDSN, err)
+		}
+	}
+	if values[agentAddress] != "" {
+		agent, err := buildEndpoint(values, "agent-")
+		if err != nil {
+			return nil, err
+		}
+		c.Agent = &agent
 	}
 	if count := values[retentionFull]; count != "" {
 		if c.RetentionFull, err = parseCount(count); err != nil {

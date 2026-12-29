@@ -151,6 +151,33 @@ With
 .BR \-\-force :
 how long to wait before killing the command, such as 45s or 10m.
 The default is 30s.
+.SS agent
+Let the machine of the repository back up the Firebird server of this one.
+It is not available yet: it checks its settings, then fails.
+It serves the stanzas of the configuration file that have a
+.BR stanza\-key ,
+and takes their settings only from there.
+.TP
+\fB\-a, \-\-tls\-agent\-address\fR \fIADDRESS\fR
+The address to listen on.
+The default is
+.BR localhost .
+.TP
+\fB\-p, \-\-tls\-agent\-port\fR \fIPORT\fR
+The port to listen on.
+The default is 8050.
+.TP
+\fB\-s, \-\-tls\-agent\-ca\-file\fR \fIFILE\fR
+The CA that signs the certificate of the machine of the repository.
+Required.
+.TP
+\fB\-i, \-\-tls\-agent\-cert\-file\fR \fIFILE\fR
+The certificate of the agent.
+Required.
+.TP
+\fB\-y, \-\-tls\-agent\-key\-file\fR \fIFILE\fR
+The key of that certificate.
+Required.
 .SS version
 Print the version.
 .SS help
@@ -174,7 +201,7 @@ Required.
 .TP
 \fB\-D, \-\-sql\-dsn\fR \fIUSER\fB@\fIHOST\fR[\fB:\fIPORT\fR]
 The Firebird server.
-Required.
+Required by the commands that use it, unless the stanza has an agent.
 The default port is 3050.
 .TP
 \fB\-W, \-\-sql\-password\fR \fIPASSWORD\fR
@@ -184,7 +211,7 @@ environment or in the configuration file instead.
 .TP
 \fB\-P, \-\-spool\-path\fR \fIPATH\fR
 The spool folder, as the Firebird server sees it.
-Required.
+Required by the commands that use it, unless the stanza has an agent.
 .TP
 \fB\-L, \-\-spool\-local\-path\fR \fIPATH\fR
 The spool folder, as FBVault sees it.
@@ -237,10 +264,35 @@ After each successful
 expire the old backups of its database.
 It needs
 .BR \-\-repo\-retention\-full .
+.TP
+\fB\-K, \-\-stanza\-key\fR \fIKEY\fR
+The key that the stanza has here and in the file of its agent, of 32 characters or more.
+Give it as
+.BR \-\-sql\-password .
+.TP
+\fB\-H, \-\-agent\-address\fR \fIADDRESS\fR
+The agent on the machine of the Firebird server.
+By default there is none, and FBVault uses the server itself.
+Agents are not available yet.
+.TP
+\fB\-O, \-\-agent\-port\fR \fIPORT\fR
+The port of the agent.
+The default is 8050.
+.TP
+\fB\-S, \-\-agent\-ca\-file\fR \fIFILE\fR
+The CA that signs the certificate of the agent.
+.TP
+\fB\-I, \-\-agent\-cert\-file\fR \fIFILE\fR
+The certificate of this machine, for the agent.
+.TP
+\fB\-Y, \-\-agent\-key\-file\fR \fIFILE\fR
+The key of that certificate.
 .SH ENVIRONMENT
 Each global flag from
 .B \-\-log\-level
-on is a setting, and has a variable: its name in uppercase with underscores,
+on, and each flag of
+.BR agent ,
+is a setting, and has a variable: its name in uppercase with underscores,
 after
 .BR FBVAULT_ .
 For example,

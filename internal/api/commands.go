@@ -23,6 +23,7 @@ var (
 	errTypeOfMode     = errors.New("--type is only for the mode physical")
 	errSetWithoutDB   = errors.New("--set needs --db")
 	errTimeout        = errors.New("wrong --timeout")
+	errNoAgent        = errors.New("agents are not available yet")
 )
 
 // buildVersion is the version of the binary, as a type that kong can pass to
@@ -47,6 +48,7 @@ type cli struct {
 	Expire       expireCmd       `cmd:"" help:"Delete the backups that the retention setting doesn't keep."`
 	StanzaCreate stanzaCreateCmd `cmd:"" help:"Create the stanza of a Firebird server in the repository."`
 	StanzaUnlock stanzaUnlockCmd `cmd:"" help:"Free a stanza that a stuck command keeps locked."`
+	Agent        agentCmd        `cmd:"" help:"Let the machine of the repository back up the Firebird server of this one (not available yet)."`
 	Version      versionCmd      `cmd:"" help:"Print the FBVault version."`
 	Help         helpCmd         `cmd:"" help:"Print the commands, or the flags of one command."`
 }
@@ -68,6 +70,12 @@ type settings struct {
 	RepoPath          string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default})."`
 	RepoRetentionFull string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps in each mode, with those based on them (default: all)."`
 	RepoExpireAuto    bool   `short:"E" help:"After each backup, expire the old ones of its database."`
+	StanzaKey         string `short:"K" placeholder:"KEY" help:"The key that the stanza has here and in the file of its agent. Other users of the host can see it: prefer the configuration file."`
+	AgentAddress      string `short:"H" placeholder:"ADDRESS" help:"The agent on the machine of the Firebird server (default: none, FBVault uses the server itself)."`
+	AgentPort         string `short:"O" placeholder:"PORT" help:"The port of the agent (default: ${agent_port_default})."`
+	AgentCAFile       string `name:"agent-ca-file" short:"S" placeholder:"FILE" help:"The CA that signs the certificate of the agent."`
+	AgentCertFile     string `short:"I" placeholder:"FILE" help:"The certificate of this machine, for the agent."`
+	AgentKeyFile      string `short:"Y" placeholder:"FILE" help:"The key of that certificate."`
 }
 
 type backupCmd struct {
@@ -85,7 +93,11 @@ func (b *backupCmd) Run(ctx context.Context, parsed *kong.Context, logger *slog.
 		}
 		backupType = repo.Full
 	}
-	return job.Backup(ctx, logger, cfg, newFirebird(logger, cfg), b.DB, backupType)
+	fb, err := newFirebird(logger, cfg)
+	if err != nil {
+		return err
+	}
+	return job.Backup(ctx, logger, cfg, fb, b.DB, backupType)
 }
 
 type restoreCmd struct {
@@ -100,7 +112,11 @@ func (r *restoreCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.C
 	if r.ListFiles {
 		return job.ListFiles(cfg, stdout, r.DB, r.Set)
 	}
-	return job.Restore(ctx, logger, cfg, newFirebird(logger, cfg), r.DB, r.Set, r.Target)
+	fb, err := newFirebird(logger, cfg)
+	if err != nil {
+		return err
+	}
+	return job.Restore(ctx, logger, cfg, fb, r.DB, r.Set, r.Target)
 }
 
 type listCmd struct {
@@ -124,7 +140,11 @@ type infoCmd struct {
 
 // Run is called by kong.
 func (i *infoCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
-	history, err := job.History(ctx, logger, cfg, newFirebird(logger, cfg), i.Database)
+	fb, err := newFirebird(logger, cfg)
+	if err != nil {
+		return err
+	}
+	history, err := job.History(ctx, logger, cfg, fb, i.Database)
 	if err != nil {
 		return err
 	}
@@ -213,7 +233,11 @@ type stanzaCreateCmd struct{}
 
 // Run is called by kong.
 func (*stanzaCreateCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
-	return job.CreateStanza(ctx, logger, cfg, newFirebird(logger, cfg))
+	fb, err := newFirebird(logger, cfg)
+	if err != nil {
+		return err
+	}
+	return job.CreateStanza(ctx, logger, cfg, fb)
 }
 
 // unlockTimeout is how long stanza-unlock waits before it kills a command.
@@ -236,12 +260,33 @@ func (s *stanzaUnlockCmd) Run(ctx context.Context, logger *slog.Logger, cfg *con
 			return fmt.Errorf("%w: it must not be negative", errTimeout)
 		}
 	}
-	return job.Unlock(ctx, logger, cfg, newFirebird(logger, cfg), s.Force, timeout)
+	fb, err := newFirebird(logger, cfg)
+	if err != nil {
+		return err
+	}
+	return job.Unlock(ctx, logger, cfg, fb, s.Force, timeout)
 }
 
-func newFirebird(logger *slog.Logger, cfg *config.Config) *local.Firebird {
-	return local.New(logger, cfg, firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword)))
+// newFirebird returns the Firebird side of a stanza.
+func newFirebird(logger *slog.Logger, cfg *config.Config) (*local.Firebird, error) {
+	if cfg.Agent != nil {
+		return nil, fmt.Errorf("use the agent of the stanza %s: %w", cfg.Stanza, errNoAgent)
+	}
+	return local.New(logger, cfg, firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword))), nil
 }
+
+// agentCmd has the settings of the agent as its flags. Package config reads
+// them, as it does with the global ones.
+type agentCmd struct {
+	TLSAgentAddress  string `name:"tls-agent-address" short:"a" placeholder:"ADDRESS" help:"The address to listen on (default: ${tls_agent_address_default})."`
+	TLSAgentPort     string `name:"tls-agent-port" short:"p" placeholder:"PORT" help:"The port to listen on (default: ${tls_agent_port_default})."`
+	TLSAgentCAFile   string `name:"tls-agent-ca-file" short:"s" placeholder:"FILE" help:"The CA that signs the certificate of the repository machine."`
+	TLSAgentCertFile string `name:"tls-agent-cert-file" short:"i" placeholder:"FILE" help:"The certificate of the agent."`
+	TLSAgentKeyFile  string `name:"tls-agent-key-file" short:"y" placeholder:"FILE" help:"The key of that certificate."`
+}
+
+// Run is called by kong.
+func (*agentCmd) Run() error { return errNoAgent }
 
 type versionCmd struct{}
 

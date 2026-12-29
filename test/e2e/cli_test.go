@@ -66,13 +66,15 @@ func TestVersion(t *testing.T) {
 }
 
 func TestHelp(t *testing.T) {
-	commands := []string{"backup", "restore", "list", "info", "verify", "status", "cancel", "delete", "expire", "stanza-create", "stanza-unlock", "version", "help"}
+	commands := []string{"backup", "restore", "list", "info", "verify", "status", "cancel", "delete", "expire", "stanza-create", "stanza-unlock", "agent", "version", "help"}
 	global := []string{
 		"-h, --help", "-C, --config", "-V, --log-level", "-N, --stanza",
 		"-D, --sql-dsn", "-W, --sql-password", "-P, --spool-path",
 		"-L, --spool-local-path", "-Z, --compress-type", "-X, --lock-path",
 		"-T, --repo-type", "-R, --repo-path", "-F, --repo-retention-full",
 		"-E, --repo-expire-auto", "-M, --mode", "-A, --data-path", "-B, --data-local-path",
+		"-K, --stanza-key", "-H, --agent-address", "-O, --agent-port",
+		"-S, --agent-ca-file", "-I, --agent-cert-file", "-Y, --agent-key-file",
 	}
 	backup := []string{"-d, --db", "-t, --type"}
 	restore := []string{"-d, --db", "-s, --set", "-t, --target", "-f, --list-files"}
@@ -97,6 +99,8 @@ func TestHelp(t *testing.T) {
 		{"help status", []string{"help", "status"}, [][]string{global, {"-o, --output"}}},
 		{"help cancel", []string{"help", "cancel"}, [][]string{global}},
 		{"help stanza-unlock", []string{"help", "stanza-unlock"}, [][]string{global, {"-f, --force", "-t, --timeout"}}},
+		{"help agent", []string{"help", "agent"}, [][]string{global, {"-a, --tls-agent-address", "-p, --tls-agent-port",
+			"-s, --tls-agent-ca-file", "-i, --tls-agent-cert-file", "-y, --tls-agent-key-file"}}},
 		{"help stanza-create", []string{"help", "stanza-create"}, [][]string{global}},
 	}
 	for _, tt := range tests {

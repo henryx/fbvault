@@ -13,33 +13,42 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// readFile returns the settings that the configuration file has at the top
-// level and in the tables of a stanza, by setting. Without a file name it reads
-// DefaultFile, which may be missing.
-func readFile(ctx context.Context, file, stanzaName string) (map[string]string, error) {
+// file is the content of the configuration file.
+type file struct {
+	name string
+	top  map[string]any
+}
+
+// wrap adds the name of the file to an error.
+func (f *file) wrap(err error) error {
+	return fmt.Errorf("configuration file %s: %w", f.name, err)
+}
+
+// readFile reads the configuration file. Without a name it reads DefaultFile,
+// which may be missing.
+func readFile(ctx context.Context, name string) (*file, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("read the configuration file: %w", err)
 	}
-	optional := file == ""
+	optional := name == ""
 	if optional {
-		file = DefaultFile
+		name = DefaultFile
 	}
-	data, err := os.ReadFile(file) //nolint:gosec // the user names the file
+	f := &file{name: name}
+	data, err := os.ReadFile(name) //nolint:gosec // the user names the file
 	if optional && errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return f, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the configuration file: %w", err)
 	}
-	values, err := parseFile(string(data), stanzaName)
-	if err != nil {
-		return nil, fmt.Errorf("configuration file %s: %w", file, err)
+	if f.top, err = decode(string(data)); err != nil {
+		return nil, f.wrap(err)
 	}
-	return values, nil
+	return f, nil
 }
 
-// parseFile is readFile for the content of a file.
-func parseFile(content, stanzaName string) (map[string]string, error) {
+func decode(content string) (map[string]any, error) {
 	var top map[string]any
 	if _, err := toml.Decode(content, &top); err != nil {
 		// The message of the parser may quote a password: keep only the line.
@@ -49,37 +58,97 @@ func parseFile(content, stanzaName string) (map[string]string, error) {
 		}
 		return nil, errors.New("not valid TOML")
 	}
+	return top, nil
+}
 
-	values := make(map[string]string)
-	stanzas, err := subtable(top, "stanza", "stanza")
+// stanza returns the settings at the top level and in the tables of a stanza,
+// by setting. It takes what it reads out of the file.
+func (f *file) stanza(name string) (map[string]string, error) {
+	_, stanzas, values, err := f.topLevel()
 	if err != nil {
 		return nil, err
 	}
-	if err := collect(values, top, "", map[string]string{logLevel: logLevel}); err != nil {
-		return nil, err
-	}
+	// The tables of other stanzas are not checked, nor that of the agent.
+	return values, collectStanza(values, stanzas, name)
+}
 
-	// The tables of other stanzas are not checked.
-	path := "stanza." + stanzaName
-	table, err := subtable(stanzas, stanzaName, path)
+// agent returns the settings at the top level and in the table of the agent, by
+// setting, and those of each stanza that has a stanza-key. It takes what it
+// reads out of the file.
+func (f *file) agent() (map[string]string, map[string]map[string]string, error) {
+	agent, stanzas, values, err := f.topLevel()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if err := collect(values, agent, "tls-agent", map[string]string{
+		"address": tlsAgentAddress, "port": tlsAgentPort, "ca-file": tlsAgentCAFile,
+		"cert-file": tlsAgentCertFile, "key-file": tlsAgentKeyFile,
+	}); err != nil {
+		return nil, nil, err
+	}
+	served := make(map[string]map[string]string)
+	for _, name := range slices.Sorted(maps.Keys(stanzas)) {
+		table, ok := stanzas[name].(map[string]any)
+		if !ok {
+			return nil, nil, fmt.Errorf("stanza.%s must be a table", name)
+		}
+		if _, ok := table[stanzaKey]; !ok {
+			continue
+		}
+		served[name] = make(map[string]string)
+		if err := collectStanza(served[name], stanzas, name); err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(served) == 0 {
+		return nil, nil, errors.New("no stanza has a stanza-key, so there is nothing to serve")
+	}
+	return values, served, nil
+}
+
+// topLevel returns the tables of the agent and of the stanzas, and the settings
+// at the top level.
+func (f *file) topLevel() (agent, stanzas map[string]any, values map[string]string, err error) {
+	if stanzas, err = subtable(f.top, "stanza", "stanza"); err != nil {
+		return nil, nil, nil, err
+	}
+	if agent, err = subtable(f.top, "tls-agent", "tls-agent"); err != nil {
+		return nil, nil, nil, err
+	}
+	values = make(map[string]string)
+	return agent, stanzas, values, collect(values, f.top, "", map[string]string{logLevel: logLevel})
+}
+
+// collectStanza adds the values of the tables of a stanza to values.
+func collectStanza(values map[string]string, stanzas map[string]any, name string) error {
+	path := "stanza." + name
+	table, err := subtable(stanzas, name, path)
+	if err != nil {
+		return err
 	}
 	repo, err := subtable(table, "repo", path+".repo")
 	if err != nil {
-		return nil, err
+		return err
+	}
+	agent, err := subtable(table, "agent", path+".agent")
+	if err != nil {
+		return err
 	}
 	if err := collect(values, table, path, map[string]string{
 		sqlDSN: sqlDSN, sqlPassword: sqlPassword, spoolPath: spoolPath,
 		spoolLocalPath: spoolLocalPath, mode: mode, dataPath: dataPath,
 		dataLocalPath: dataLocalPath, compressType: compressType, lockPath: lockPath,
+		stanzaKey: stanzaKey, allowRestore: allowRestore,
 	}); err != nil {
-		return nil, err
+		return err
 	}
 	if err := collect(values, repo, path+".repo", map[string]string{"type": repoType, "path": repoPath, "retention-full": retentionFull, "expire-auto": expireAuto}); err != nil {
-		return nil, err
+		return err
 	}
-	return values, nil
+	return collect(values, agent, path+".agent", map[string]string{
+		"address": agentAddress, "port": agentPort, "ca-file": agentCAFile,
+		"cert-file": agentCertFile, "key-file": agentKeyFile,
+	})
 }
 
 // subtable removes the table called name from parent and returns it, or nil if
@@ -104,7 +173,7 @@ func collect(values map[string]string, table map[string]any, path string, known 
 	if path != "" {
 		in = "[" + path + "] "
 	}
-	all := settings()
+	all := allSettings()
 	for _, name := range slices.Sorted(maps.Keys(table)) {
 		settingName, ok := known[name]
 		if !ok {

@@ -51,7 +51,7 @@ nosuch = 1
 func TestLoadFile(t *testing.T) {
 	c, err := Load(t.Context(), Sources{
 		File: write(t, full), Flags: map[string]string{"stanza": "fb01"}, LookupEnv: noEnv,
-	})
+	}, UsesFiles)
 	require.NoError(t, err)
 	assert.Equal(t, &Config{
 		LogLevel: slog.LevelWarn, Stanza: "fb01",
@@ -69,7 +69,7 @@ func TestLoadDefaults(t *testing.T) {
 		File:      write(t, ""),
 		Flags:     map[string]string{"stanza": "fb01", "sql-dsn": "u@h", "spool-path": "/spool"},
 		LookupEnv: noEnv,
-	})
+	}, UsesFiles)
 	require.NoError(t, err)
 	assert.Equal(t, &Config{
 		LogLevel: slog.LevelInfo, Stanza: "fb01", SQLDSN: DSN{User: "u", Host: "h", Port: 3050},
@@ -82,7 +82,7 @@ func TestLoadDefaults(t *testing.T) {
 func TestLoadPasswordPrecedence(t *testing.T) {
 	src := Sources{File: write(t, full), Flags: map[string]string{"stanza": "fb01"}, LookupEnv: noEnv}
 	load := func() string {
-		c, err := Load(t.Context(), src)
+		c, err := Load(t.Context(), src, UsesFiles)
 		require.NoError(t, err)
 		return string(c.SQLPassword)
 	}
@@ -106,12 +106,16 @@ func TestParseFileErrors(t *testing.T) {
 		{"no backup to keep", "[stanza.fb01.repo]\nretention-full = 0", `[stanza.fb01.repo] retention-full: must be a number, 1 or more, not "0"`},
 		{"not a number", "[stanza.fb01.repo]\nretention-full = \"4\"", "[stanza.fb01.repo] retention-full: must be a number"},
 		{"not a boolean", "[stanza.fb01.repo]\nexpire-auto = \"true\"", "[stanza.fb01.repo] expire-auto: must be true or false, without quotes"},
+		{"port in quotes", "[stanza.fb01.agent]\nport = \"8050\"", "[stanza.fb01.agent] port: must be a number"},
 		{"unknown name", "nosuch = 1", `unknown name "nosuch"`},
 		{"duplicate name", "log-level = \"info\"\nlog-level = \"warn\"", "line 2 is not valid TOML"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := parseFile(tt.content, "fb01")
+			top, err := decode(tt.content)
+			if err == nil {
+				_, err = (&file{top: top}).stanza("fb01")
+			}
 			assert.EqualError(t, err, tt.want)
 		})
 	}
