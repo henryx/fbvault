@@ -1,6 +1,7 @@
 package lock
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -51,4 +52,33 @@ func TestLockFolderIsAFile(t *testing.T) {
 	_, err = Acquire(filepath.Join(file, "fb01.lock"))
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrLocked)
+}
+
+func TestOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.lock")
+	owner, err := OwnerOf(path)
+	require.NoError(t, err)
+	assert.Zero(t, owner)
+	for _, want := range []Owner{{Command: "stanza-create", Host: "a-long-host", PID: 123456}, {Command: "backup", Host: "b", PID: 1}} {
+		held, err := Acquire(path)
+		require.NoError(t, err)
+		require.NoError(t, held.SetOwner(want))
+		owner, err = OwnerOf(path)
+		require.NoError(t, err)
+		assert.Equal(t, want, owner)
+		open, err := HasOpen(os.Getpid(), path)
+		require.NoError(t, err)
+		assert.True(t, open)
+		require.NoError(t, held.Release())
+		owner, err = OwnerOf(path)
+		require.NoError(t, err)
+		assert.Zero(t, owner, "nobody has it")
+		open, err = HasOpen(os.Getpid(), path)
+		require.NoError(t, err)
+		assert.False(t, open)
+	}
+	require.NoError(t, os.WriteFile(path, []byte("{"), 0o600))
+	owner, err = OwnerOf(path)
+	require.NoError(t, err)
+	assert.Zero(t, owner, "it is being written")
 }

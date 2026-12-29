@@ -66,7 +66,7 @@ func TestVersion(t *testing.T) {
 }
 
 func TestHelp(t *testing.T) {
-	commands := []string{"backup", "restore", "list", "info", "verify", "status", "cancel", "delete", "expire", "stanza-create", "version", "help"}
+	commands := []string{"backup", "restore", "list", "info", "verify", "status", "cancel", "delete", "expire", "stanza-create", "stanza-unlock", "version", "help"}
 	global := []string{
 		"-h, --help", "-C, --config", "-V, --log-level", "-N, --stanza",
 		"-D, --sql-dsn", "-W, --sql-password", "-P, --spool-path",
@@ -96,6 +96,7 @@ func TestHelp(t *testing.T) {
 		{"help expire", []string{"help", "expire"}, [][]string{global, {"-d, --db", "-n, --dry-run"}}},
 		{"help status", []string{"help", "status"}, [][]string{global, {"-o, --output"}}},
 		{"help cancel", []string{"help", "cancel"}, [][]string{global}},
+		{"help stanza-unlock", []string{"help", "stanza-unlock"}, [][]string{global, {"-f, --force", "-t, --timeout"}}},
 		{"help stanza-create", []string{"help", "stanza-create"}, [][]string{global}},
 	}
 	for _, tt := range tests {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 
 	"fbvault/internal/config"
@@ -35,7 +36,7 @@ type Server interface {
 // its folders in the repository. If they exist it keeps the backups they have.
 func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, server Server) (err error) {
 	repository := repo.New(cfg.RepoPath)
-	held, err := lockStanza(cfg, repository)
+	held, err := lockStanza(logger, cfg, repository, "stanza-create")
 	if err != nil {
 		return err
 	}
@@ -56,14 +57,36 @@ func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, 
 	return nil
 }
 
-func lockStanza(cfg *config.Config, repository *repo.Repo) (*lock.Lock, error) {
+// lockStanza locks a stanza for a command. If another one has the lock, the
+// error is lock.ErrLocked and says which.
+func lockStanza(logger *slog.Logger, cfg *config.Config, repository *repo.Repo, command string) (*lock.Lock, error) {
+	path := lockPath(cfg, repository)
+	held, err := lock.Acquire(path)
+	if errors.Is(err, lock.ErrLocked) {
+		owner, ownerErr := lock.OwnerOf(path)
+		if ownerErr == nil && owner.PID != 0 {
+			err = fmt.Errorf("%w: %s on the host %s, PID %d", err, owner.Command, owner.Host, owner.PID)
+		}
+		err = errors.Join(err, ownerErr)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stanza %s: %w", cfg.Stanza, err)
+	}
+	host, err := os.Hostname()
+	if err == nil {
+		err = held.SetOwner(lock.Owner{Command: command, Host: host, PID: os.Getpid()})
+	}
+	if err != nil {
+		// Only stanza-unlock needs it, and delete must work on a full disk.
+		logger.Warn("can't record which command locks the stanza", "error", err)
+	}
+	return held, nil
+}
+
+func lockPath(cfg *config.Config, repository *repo.Repo) string {
 	folder := cfg.LockPath
 	if folder == "" {
 		folder = repository.LockFolder()
 	}
-	held, err := lock.Acquire(filepath.Join(folder, cfg.Stanza+".lock"))
-	if err != nil {
-		return nil, fmt.Errorf("stanza %s: %w", cfg.Stanza, err)
-	}
-	return held, nil
+	return filepath.Join(folder, cfg.Stanza+".lock")
 }

@@ -4,12 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
+const lockedExtension = ".locked"
+
 func (r *Repo) lockedFile(stanza, database string) string {
-	return filepath.Join(r.jobFolder(stanza), folderName(database)+".locked")
+	return filepath.Join(r.jobFolder(stanza), folderName(database)+lockedExtension)
 }
 
 // MarkLocked records that FBVault is locking a database to copy its file, so
@@ -33,6 +37,30 @@ func (r *Repo) Locked(stanza, database string) (guid string, locked bool, err er
 		return "", false, fmt.Errorf("find whether the database is locked: %w", err)
 	}
 	return string(data), true, nil
+}
+
+// LockedDatabases returns the databases that MarkLocked recorded.
+func (r *Repo) LockedDatabases(stanza string) ([]string, error) {
+	entries, err := os.ReadDir(r.jobFolder(stanza))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list the locked databases: %w", err)
+	}
+	var databases []string
+	for _, entry := range entries {
+		name, ok := strings.CutSuffix(entry.Name(), lockedExtension)
+		if !ok || strings.HasPrefix(name, ".") {
+			continue // a file of something else, or one that is being written
+		}
+		database, err := url.PathUnescape(name) // the reverse of folderName
+		if err != nil {
+			return nil, fmt.Errorf("list the locked databases: %w", err)
+		}
+		databases = append(databases, database)
+	}
+	return databases, nil
 }
 
 // UnmarkLocked forgets what MarkLocked recorded.

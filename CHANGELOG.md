@@ -11,6 +11,12 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 - `verify` checks the backups in the repository against their checksums, without restoring them, and reports those that are
   damaged or need one that is.
+- `stanza-unlock` says which command keeps a stanza locked, ends it with `--force`, and unlocks the databases that a killed
+  archive backup left locked.
+
+### Changed
+
+- A command that finds the stanza locked says which command has the lock, with its host and PID.
 
 ## [0.2.1] - 2026-12-29
 

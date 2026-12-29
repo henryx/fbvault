@@ -21,6 +21,7 @@ var (
 	errUnknownCommand = errors.New("unknown command")
 	errTypeOfMode     = errors.New("--type is only for the mode physical")
 	errSetWithoutDB   = errors.New("--set needs --db")
+	errTimeout        = errors.New("wrong --timeout")
 )
 
 // buildVersion is the version of the binary, as a type that kong can pass to
@@ -44,6 +45,7 @@ type cli struct {
 	Delete       deleteCmd       `cmd:"" help:"Delete a backup from the repository."`
 	Expire       expireCmd       `cmd:"" help:"Delete the backups that the retention setting doesn't keep."`
 	StanzaCreate stanzaCreateCmd `cmd:"" help:"Create the stanza of a Firebird server in the repository."`
+	StanzaUnlock stanzaUnlockCmd `cmd:"" help:"Free a stanza that a stuck command keeps locked."`
 	Version      versionCmd      `cmd:"" help:"Print the FBVault version."`
 	Help         helpCmd         `cmd:"" help:"Print the commands, or the flags of one command."`
 }
@@ -211,6 +213,29 @@ type stanzaCreateCmd struct{}
 // Run is called by kong.
 func (*stanzaCreateCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
 	return job.CreateStanza(ctx, logger, cfg, newServer(cfg))
+}
+
+// unlockTimeout is how long stanza-unlock waits before it kills a command.
+const unlockTimeout = 30 * time.Second
+
+type stanzaUnlockCmd struct {
+	Force   bool           `short:"f" help:"End the command that holds the lock."`
+	Timeout *time.Duration `short:"t" placeholder:"DURATION" help:"With --force: how long to wait before killing the command, such as 45s or 10m (default: 30s)."`
+}
+
+// Run is called by kong.
+func (s *stanzaUnlockCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
+	timeout := unlockTimeout
+	if s.Timeout != nil {
+		timeout = *s.Timeout
+		if !s.Force {
+			return fmt.Errorf("%w: it needs --force", errTimeout)
+		}
+		if timeout < 0 {
+			return fmt.Errorf("%w: it must not be negative", errTimeout)
+		}
+	}
+	return job.Unlock(ctx, logger, cfg, newServer(cfg), s.Force, timeout)
 }
 
 func newServer(cfg *config.Config) *firebird.Server {

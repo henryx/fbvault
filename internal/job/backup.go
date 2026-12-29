@@ -28,7 +28,7 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 		return fmt.Errorf("%w: data-path, which data-local-path needs", config.ErrMissing)
 	}
 	repository := repo.New(cfg.RepoPath)
-	held, err := lockStanza(cfg, repository)
+	held, err := lockStanza(logger, cfg, repository, "backup")
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	if err := newSpool(cfg).clean(logger); err != nil {
 		return "", err
 	}
-	if err := unlockLeft(ctx, t, cfg, repository, server, database); err != nil {
+	if err := unlockLeft(ctx, t.logger, cfg, repository, server, database); err != nil {
 		return "", err
 	}
 	start, err := startTime(ctx, backups)

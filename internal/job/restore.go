@@ -18,7 +18,7 @@ import (
 // if it is empty. The server fails if target exists.
 func Restore(ctx context.Context, logger *slog.Logger, cfg *config.Config, server Server, database, id, target string) (err error) {
 	repository := repo.New(cfg.RepoPath)
-	held, err := lockStanza(cfg, repository)
+	held, err := lockStanza(logger, cfg, repository, "restore")
 	if err != nil {
 		return err
 	}

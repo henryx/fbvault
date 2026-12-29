@@ -118,6 +118,7 @@ fbvault [global flags] <command> [flags]
 | `delete` | deletes a backup from the repository | [Delete](#delete) |
 | `expire` | deletes the backups that the retention setting doesn't keep | [Expire](#expire) |
 | `stanza-create` | creates the stanza of a Firebird server in the repository | [Create](#create) |
+| `stanza-unlock` | frees a stanza that a stuck command keeps locked | [Unlock](#unlock) |
 | `version` | prints the FBVault version | |
 | `help [command]` | prints the commands, or the flags of one command | |
 
@@ -289,7 +290,7 @@ sudo setfacl -R -m u:backup:rX -m d:u:backup:rX /srv/firebird/data
 
 The database is unlocked also if the copy fails or is cancelled. FBVault waits for the unlock as long as it takes, since merging a large `.delta` file can be slow, but gives up if the server answers nothing at all for 2 minutes.
 
-If FBVault gives up, is killed or loses the server before it can do so, the database stays locked and the `.delta` file grows: the next `backup` of that database unlocks it first, and logs a warning. To unlock it at once, run `ALTER DATABASE END BACKUP` in `isql`. If someone else has locked the database, `backup` fails and leaves it as it is.
+If FBVault gives up, is killed or loses the server before it can do so, the database stays locked and the `.delta` file grows: the next `backup` of that database unlocks it first, and logs a warning. To unlock it at once, run [`stanza-unlock`](#unlock), or `ALTER DATABASE END BACKUP` in `isql`. If someone else has locked the database, `backup` fails and leaves it as it is.
 
 #### Encrypted databases
 
@@ -499,11 +500,32 @@ After each successful `backup`, the old backups of the same database expire, as 
 
 Like `delete`, it works only on the repository.
 
+### Unlock
+
+```text
+$ fbvault --stanza fb01 stanza-unlock
+$ fbvault --stanza fb01 stanza-unlock --force
+$ fbvault --stanza fb01 stanza-unlock --force --timeout 10m
+```
+
+| Flag | Meaning |
+|---|---|
+| `-f`, `--force` | end the command that holds the lock |
+| `-t`, `--timeout DURATION` | with `--force`: how long to wait before killing the command, such as `45s` or `10m`; default `30s` |
+
+`stanza-unlock` frees a stanza that stays [locked](#concurrent-commands). The lock never outlives its command, so this happens only if a command is still running but stuck, for example on a network share that doesn't answer. Try [`cancel`](#cancel) first, if it is a backup or a restore.
+
+If a command holds the lock, `stanza-unlock` fails and says which one, with its host and PID. With `--force` it ends that command: it sends `SIGTERM`, so that the command can clean up, and `SIGKILL` if it still runs after `--timeout`. An archive backup may be merging a large `.delta` file, which takes longer than the default: give it more time. With `--timeout 0` it is killed at once. It must run on the same host, as the same user or as root; otherwise it changes nothing, and fails. `--timeout` without `--force` is an error, with exit code `2`.
+
+Once no command holds the lock, it takes the lock itself and unlocks the databases that a killed [archive backup](#archive-backups) left locked, as the next `backup` would. It connects to the Firebird server only if there are any. If there is nothing to do, it succeeds.
+
+The next `backup` or `restore` deletes what the ended command left in the spool folder and in the repository.
+
 ### Concurrent commands
 
-`stanza-create`, `backup`, `restore`, `delete` and `expire` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list`, `verify`, `status`, `restore --list-files` and `expire --dry-run`, take no lock.
+`stanza-create`, `backup`, `restore`, `delete`, `expire` and `stanza-unlock` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`, and says which command has the lock, with its host and PID. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list`, `verify`, `status`, `restore --list-files` and `expire --dry-run`, take no lock.
 
-The lock is a locked file in the repository, or in `lock-path` if it is set. The system releases it when the command ends, even after a crash. A lock in `lock-path` protects only from commands that use the same folder.
+The lock is a locked file in the repository, or in `lock-path` if it is set. The system releases it when the command ends, even after a crash; if a command is stuck, see [Unlock](#unlock). A lock in `lock-path` protects only from commands that use the same folder.
 
 ## License
 

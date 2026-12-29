@@ -17,7 +17,7 @@ import (
 // has damaged backups it deletes only those, since they may need the others.
 func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, database, id string, cascade bool) (err error) {
 	repository := repo.New(cfg.RepoPath)
-	held, err := lockStanza(cfg, repository)
+	held, err := lockStanza(logger, cfg, repository, "delete")
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 // of a database that has a damaged one, and fails at the end.
 func Expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, database string) (err error) {
 	repository := repo.New(cfg.RepoPath)
-	held, err := lockStanza(cfg, repository)
+	held, err := lockStanza(logger, cfg, repository, "expire")
 	if err != nil {
 		return err
 	}

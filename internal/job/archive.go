@@ -99,7 +99,7 @@ func unlock(ctx context.Context, logger *slog.Logger, server Server, database st
 
 // unlockLeft unlocks a database that an archive backup left locked because it
 // was killed.
-func unlockLeft(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, server Server, name string) error {
+func unlockLeft(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, server Server, name string) error {
 	guid, marked, err := repository.Locked(cfg.Stanza, name)
 	if err != nil || !marked {
 		return err
@@ -116,8 +116,8 @@ func unlockLeft(ctx context.Context, t *tracker, cfg *config.Config, repository 
 		}
 	}
 	if ours {
-		t.logger.Warn("unlocking the database, which a killed backup left locked", "database", name)
-		if err := unlock(ctx, t.logger, server, name); err != nil {
+		logger.Warn("unlocking the database, which a killed backup left locked", "database", name)
+		if err := unlock(ctx, logger, server, name); err != nil {
 			return err
 		}
 	}

@@ -3,17 +3,26 @@
 package lock
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 )
 
 // ErrLocked means that another process, or another Lock of this one, has the
 // lock.
 var ErrLocked = errors.New("locked by another command")
+
+// Owner is the command that has a lock.
+type Owner struct {
+	Command string `json:"command"`
+	Host    string `json:"host"`
+	PID     int    `json:"pid"`
+}
 
 // Lock is a lock that is held. The system releases it when the process ends,
 // even after a crash.
@@ -39,16 +48,77 @@ func Acquire(path string) (*Lock, error) {
 		}
 		return nil, errors.Join(err, file.Close())
 	}
+	// A process that was killed left its owner there.
+	if err := file.Truncate(0); err != nil {
+		return nil, errors.Join(fmt.Errorf("clear the lock file: %w", err), file.Close())
+	}
 	return &Lock{file: file}, nil
+}
+
+// SetOwner records who has the lock, for OwnerOf.
+func (l *Lock) SetOwner(owner Owner) error {
+	data, err := json.Marshal(owner)
+	if err == nil {
+		_, err = l.file.WriteAt(data, 0)
+	}
+	if err != nil {
+		return fmt.Errorf("record the owner of the lock: %w", err)
+	}
+	return nil
 }
 
 // Release releases the lock. It keeps the file: another process may have opened
 // it already, and would lock a file that later ones don't see.
 func (l *Lock) Release() error {
-	if err := l.file.Close(); err != nil {
+	if err := errors.Join(l.file.Truncate(0), l.file.Close()); err != nil {
 		return fmt.Errorf("release the lock: %w", err)
 	}
 	return nil
+}
+
+// OwnerOf returns who has the lock of the file at path. It is empty if nobody
+// has the lock or its owner is not recorded. It may be of a process that was
+// killed, so it means something only if the lock is held.
+func OwnerOf(path string) (Owner, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // the path is a setting
+	if errors.Is(err, fs.ErrNotExist) {
+		return Owner{}, nil
+	}
+	if err != nil {
+		return Owner{}, fmt.Errorf("read the owner of the lock: %w", err)
+	}
+	var owner Owner
+	if err := json.Unmarshal(data, &owner); err != nil {
+		return Owner{}, nil //nolint:nilerr // it is empty, or being written
+	}
+	return owner, nil
+}
+
+// HasOpen tells whether a process of this host has the file at path open, as
+// the owner of its lock does. It needs the folder /proc of Linux.
+func HasOpen(pid int, path string) (bool, error) {
+	file, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("find the lock file: %w", err)
+	}
+	folder := filepath.Join("/proc", strconv.Itoa(pid), "fd")
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("find the open files of the process %d: %w", pid, err)
+	}
+	for _, entry := range entries {
+		// It fails if the process closed the file meanwhile.
+		if open, err := os.Stat(filepath.Join(folder, entry.Name())); err == nil && os.SameFile(open, file) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Held tells whether a process has the lock of the file at path. For a moment

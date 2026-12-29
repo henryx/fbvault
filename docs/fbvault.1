@@ -137,6 +137,20 @@ Print the backups it would delete, and delete nothing.
 .SS stanza\-create
 Check the server and the spool folder, and create the stanza in the repository.
 Run it once, before the first backup.
+.SS stanza\-unlock
+Free a stanza that a stuck command keeps locked, and unlock the databases that a
+killed archive backup left locked.
+If a command has the lock, it fails and says which one.
+.TP
+\fB\-f, \-\-force\fR
+End that command.
+It must run on the same host, as the same user unless this one is root.
+.TP
+\fB\-t, \-\-timeout\fR \fIDURATION\fR
+With
+.BR \-\-force :
+how long to wait before killing the command, such as 45s or 10m.
+The default is 30s.
 .SS version
 Print the version.
 .SS help
