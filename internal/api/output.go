@@ -57,6 +57,17 @@ func printBackups(stdout io.Writer, output string, backups []repo.Backup) error 
 	})
 }
 
+func printVerifications(stdout io.Writer, output string, results []job.Verification) error {
+	header := []string{"DATABASE", "ID", "MODE", "TYPE", "RESULT", "MESSAGE"}
+	return printItems(stdout, output, results, header, func(v job.Verification) []string {
+		mode, backupType := "-", "-"
+		if v.Mode != nil {
+			mode, backupType = *v.Mode, *v.Type
+		}
+		return []string{v.Database, v.ID, mode, backupType, v.Result, v.Message}
+	})
+}
+
 func printHistory(stdout io.Writer, output string, history []job.HistoryEntry) error {
 	header := []string{"NUMBER", "LEVEL", "TIME", "GUID", "BACKUP"}
 	return printItems(stdout, output, history, header, func(h job.HistoryEntry) []string {

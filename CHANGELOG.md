@@ -7,6 +7,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `verify` checks the backups in the repository against their checksums, without restoring them, and reports those that are
+  damaged or need one that is.
+
 ## [0.2.1] - 2026-12-29
 
 ### Changed

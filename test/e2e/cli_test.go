@@ -66,7 +66,7 @@ func TestVersion(t *testing.T) {
 }
 
 func TestHelp(t *testing.T) {
-	commands := []string{"backup", "restore", "list", "info", "status", "cancel", "delete", "expire", "stanza-create", "version", "help"}
+	commands := []string{"backup", "restore", "list", "info", "verify", "status", "cancel", "delete", "expire", "stanza-create", "version", "help"}
 	global := []string{
 		"-h, --help", "-C, --config", "-V, --log-level", "-N, --stanza",
 		"-D, --sql-dsn", "-W, --sql-password", "-P, --spool-path",
@@ -91,6 +91,7 @@ func TestHelp(t *testing.T) {
 		{"restore short flag", []string{"restore", "-h"}, [][]string{global, restore}},
 		{"help list", []string{"help", "list"}, [][]string{global, {"-d, --db", "-o, --output"}}},
 		{"help info", []string{"help", "info"}, [][]string{global, {"<database>", "-o, --output"}}},
+		{"help verify", []string{"help", "verify"}, [][]string{global, {"-d, --db", "-s, --set", "-o, --output"}}},
 		{"help delete", []string{"help", "delete"}, [][]string{global, {"-d, --db", "-s, --set", "-c, --cascade"}}},
 		{"help expire", []string{"help", "expire"}, [][]string{global, {"-d, --db", "-n, --dry-run"}}},
 		{"help status", []string{"help", "status"}, [][]string{global, {"-o, --output"}}},

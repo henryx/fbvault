@@ -8,6 +8,7 @@ FBVault is a tool that backs up and restores Firebird databases, inspired from [
 
 - Backs up and restores a Firebird database: full, differential and incremental backups, restores of a backup chain, and logical backups and file copies
 - Reports the status of backups and restores, and lists the backups in the repository and the backup history Firebird keeps
+- Checks that the backups in the repository are not damaged
 - Cancels running jobs, deletes backups, and expires the old ones
 - Reads settings from a TOML configuration file, environment variables and command-line flags
 
@@ -87,6 +88,7 @@ If a `backup.json` is damaged or missing, FBVault can't use that backup, but the
 | Command | With a damaged backup |
 |---|---|
 | `list`, `info` | shows the others, and logs a warning with the path of the damaged file |
+| `verify` | shows it as `damaged`, and ends with exit code `1` |
 | `backup` | works, with the same warning, and never bases a new backup on the damaged one |
 | `restore` | needs `--set`, since the damaged backup may be the latest; it works if the chosen backup doesn't need the damaged one |
 | `delete` | can delete the damaged backup; it refuses to delete others of the same database until then, since the damaged one may need them |
@@ -96,7 +98,7 @@ To go back to normal, put a good copy of the file in its place, if you have one,
 
 If the record of a job in `job/<stanza>/` is damaged, `status` and `cancel` ignore it, with a warning.
 
-Damage to the data of a backup is found by its checksum, when `restore` reads it.
+Damage to the data of a backup is found by its checksum, when [`verify`](#verify) or `restore` reads it.
 
 ## Usage
 
@@ -110,6 +112,7 @@ fbvault [global flags] <command> [flags]
 | `restore` | restores a database from its backup chain, to the latest backup or a chosen one | [Restore](#restore) |
 | `list` | lists the backups in the repository | [List](#list) |
 | `info` | shows the backup history that Firebird keeps for a database | [Info](#info) |
+| `verify` | checks that the backups in the repository are not damaged | [Verify](#verify) |
 | `status` | shows the running backup or restore, and the last ones | [Status](#status) |
 | `cancel` | cancels the running backup or restore | [Cancel](#cancel) |
 | `delete` | deletes a backup from the repository | [Delete](#delete) |
@@ -126,7 +129,7 @@ Global flags work with every command:
 | `-V`, `--log-level debug\|info\|warn\|error` | how much to log; default `info` |
 | `-h`, `--help` | the flags of the command |
 
-Every [setting](#settings), such as `--sql-dsn`, `--stanza` or `--repo-path`, is also a global flag. `list`, `info` and `status` also take `-o`, `--output text|json`.
+Every [setting](#settings), such as `--sql-dsn`, `--stanza` or `--repo-path`, is also a global flag. `list`, `info`, `verify` and `status` also take `-o`, `--output text|json`.
 
 Every flag has a one-letter short form as well as its long one: uppercase for global flags, lowercase for the flags of a command, so they never clash. `help <command>` lists both. These two commands are the same:
 
@@ -371,6 +374,40 @@ Firebird records each run of `nbackup` on a database, whoever made it, in the sy
 
 `TIME` is in UTC. Firebird 3 records the local time of the server without its time zone, so FBVault converts it with the current offset of the server: times from the other side of a daylight saving change are off by an hour. It also writes GUIDs in that table with their bytes in another order; `info` shows them as `list` and later versions do. With `--output json` it prints an array of objects with `number`, `level`, `time`, `guid`, `scn`, `file` (the path the server wrote to) and `backup`, which is `null` for `-`.
 
+### Verify
+
+```text
+$ fbvault --stanza fb01 verify
+DATABASE  ID                                 MODE      TYPE  RESULT    MESSAGE
+Sales     20261217-150000F                   physical  full  ok
+Sales     20261217-150000F_20261218-150000D  physical  diff  damaged   the checksum doesn't match
+Sales     20261217-150000F_20261219-150000I  physical  incr  unusable  it needs 20261217-150000F_20261218-150000D
+Sales     20261220-150000L                   logical   full  ok
+$ fbvault --stanza fb01 verify --db Sales --set 20261217-150000F
+```
+
+| Flag | Meaning |
+|---|---|
+| `-d`, `--db NAME` | only the backups of this database, as it was named in the backup; default all the databases of the stanza |
+| `-s`, `--set ID` | only this backup, and those it needs to be restored; needs `--db` |
+| `-o`, `--output text\|json` | the format; default `text` |
+
+`verify` reads the backups in the repository from beginning to end, and compares their size and SHA-256 checksum with those recorded when they were made. It goes on after a damaged one, and prints the result of each, in the order of [`list`](#list):
+
+| Result | Meaning |
+|---|---|
+| `ok` | the backup, and those it needs, are as they were made |
+| `damaged` | its data or its `backup.json` is damaged or missing |
+| `unusable` | it is not damaged, but one that it needs is damaged or missing, so it can't be restored |
+
+If every result is `ok`, or there are no backups, the exit code is `0`; otherwise it is `1`, so a scheduled job can tell.
+
+It reads only the repository: it doesn't connect to the server, needs no room in the spool folder, and changes nothing. It takes no lock, so backups can run meanwhile; a backup that is deleted before its turn, or while it is read, is left out. With large backups it takes long: it logs each one as it starts to read it, and Ctrl-C stops it.
+
+With `--output json` it prints an array with an object for each backup: `database`, `id`, `mode` and `type` (`null` if `backup.json` is damaged; `-` in the table), `result`, and `message` (empty if it is `ok`).
+
+`verify` finds files that have changed since the backup. It can't tell whether Firebird can use them: for that, restore a backup to a new path now and then.
+
 ### Status
 
 ```text
@@ -464,7 +501,7 @@ Like `delete`, it works only on the repository.
 
 ### Concurrent commands
 
-`stanza-create`, `backup`, `restore`, `delete` and `expire` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list`, `status`, `restore --list-files` and `expire --dry-run`, take no lock.
+`stanza-create`, `backup`, `restore`, `delete` and `expire` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list`, `verify`, `status`, `restore --list-files` and `expire --dry-run`, take no lock.
 
 The lock is a locked file in the repository, or in `lock-path` if it is set. The system releases it when the command ends, even after a crash. A lock in `lock-path` protects only from commands that use the same folder.
 

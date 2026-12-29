@@ -20,6 +20,7 @@ import (
 var (
 	errUnknownCommand = errors.New("unknown command")
 	errTypeOfMode     = errors.New("--type is only for the mode physical")
+	errSetWithoutDB   = errors.New("--set needs --db")
 )
 
 // buildVersion is the version of the binary, as a type that kong can pass to
@@ -37,6 +38,7 @@ type cli struct {
 	Restore      restoreCmd      `cmd:"" help:"Restore a database from its backup chain, to the latest backup or a chosen one."`
 	List         listCmd         `cmd:"" help:"List the backups in the repository."`
 	Info         infoCmd         `cmd:"" help:"Show the backup history that Firebird keeps for a database."`
+	Verify       verifyCmd       `cmd:"" help:"Check that the backups in the repository are not damaged."`
 	Status       statusCmd       `cmd:"" help:"Show the running backup or restore, and the last ones."`
 	Cancel       cancelCmd       `cmd:"" help:"Cancel the running backup or restore."`
 	Delete       deleteCmd       `cmd:"" help:"Delete a backup from the repository."`
@@ -124,6 +126,36 @@ func (i *infoCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Conf
 		return err
 	}
 	return printHistory(stdout, i.Output, history)
+}
+
+type verifyCmd struct {
+	DB  string `name:"db" short:"d" placeholder:"NAME" help:"Only the backups of this database, as it was named in the backup (default: all)."`
+	Set string `short:"s" placeholder:"ID" help:"Only this backup of the database, and those it needs."`
+	outputFlag
+}
+
+// Run is called by kong.
+func (v *verifyCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
+	if v.Set != "" && v.DB == "" {
+		return errSetWithoutDB
+	}
+	results, err := job.Verify(ctx, logger, cfg, v.DB, v.Set)
+	if err != nil {
+		return err
+	}
+	if err := printVerifications(stdout, v.Output, results); err != nil {
+		return err
+	}
+	bad := 0
+	for _, r := range results {
+		if r.Result != job.VerifyOK {
+			bad++
+		}
+	}
+	if bad > 0 {
+		return fmt.Errorf("%d of %d backups can't be restored", bad, len(results))
+	}
+	return nil
 }
 
 type statusCmd struct {

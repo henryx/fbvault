@@ -79,6 +79,22 @@ and which of those backups are in the repository.
 The format.
 The default is
 .BR text .
+.SS verify
+Read the backups in the repository, and check that they are as they were made.
+Its exit status is 1 if one is damaged, or needs one that is.
+.TP
+\fB\-d, \-\-db\fR \fINAME\fR
+Only the backups of this database.
+.TP
+\fB\-s, \-\-set\fR \fIID\fR
+Only this backup, and those it needs.
+It needs
+.BR \-\-db .
+.TP
+\fB\-o, \-\-output\fR \fBtext\fR|\fBjson\fR
+The format.
+The default is
+.BR text .
 .SS status
 Show the running backup or restore, and the last ones.
 .TP

@@ -96,6 +96,18 @@ func (r *Repo) StanzaExists(stanza string) (bool, error) {
 	return true, nil
 }
 
+// BackupExists tells whether a backup is in the repository, damaged or not.
+func (r *Repo) BackupExists(stanza string, b Backup) (bool, error) {
+	_, err := os.Stat(filepath.Join(r.databaseFolder(stanza, b.Database), b.ID))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("find the backup %s in the repository: %w", b.ID, err)
+	}
+	return true, nil
+}
+
 // AllBackups returns the backups of all the databases of a stanza. Those of a
 // database are together, by start time. If some are damaged, it returns the
 // others with a DamagedError.

@@ -40,6 +40,7 @@ flowchart TD
     job --> repo
     job --> lock
     job --> firebird
+    job --> storage
     repo --> storage
     repo --> lock
     tests -.-> services
