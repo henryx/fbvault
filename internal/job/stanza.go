@@ -16,16 +16,21 @@ import (
 	"fbvault/internal/repo"
 )
 
+// Checker is what CreateStanza needs of the Firebird side of a stanza.
+type Checker interface {
+	Version(ctx context.Context) (string, error)
+	// Check checks that the server and FBVault can exchange files.
+	Check(ctx context.Context) error
+}
+
 // Firebird is what the jobs need of the Firebird side of a stanza: the server,
 // the spool folder and the files of the databases, which may be on another
 // host. The errors for which firebird.Refused is true, and firebird.ErrNoBase,
 // must stay so.
 type Firebird interface {
 	HistoryServer
-	Version(ctx context.Context) (string, error)
-	// Check checks that the server and FBVault can exchange files, and Clean
-	// deletes those that a killed command left.
-	Check(ctx context.Context) error
+	Checker
+	// Clean deletes the files that a killed command left.
 	Clean(ctx context.Context) error
 
 	// Backup makes a backup of a level of a database, and Export a logical one.
@@ -55,7 +60,7 @@ type Firebird interface {
 
 // CreateStanza checks the server and the spool folder of a stanza, then creates
 // its folders in the repository. If they exist it keeps the backups they have.
-func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Firebird) (err error) {
+func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Checker) (err error) {
 	repository := repo.New(cfg.RepoPath)
 	held, err := lockStanza(logger, cfg, repository, "stanza-create")
 	if err != nil {

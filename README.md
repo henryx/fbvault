@@ -231,7 +231,7 @@ The spool folder needs room for the largest database, uncompressed, and for a re
 
 ### Agents
 
-**Not complete yet:** the two machines connect and authenticate each other, but the commands that would use an agent then fail with exit code `1`.
+**Not complete yet:** `stanza-create` and `info` work through an agent, but `backup`, `restore` and `stanza-unlock` fail with exit code `1`.
 
 An agent lets FBVault back up a Firebird server on another machine without a shared folder. `fbvault agent` runs on the machine of the Firebird server; all the other commands run on the machine of the repository, and contact it. The two authenticate each other with TLS certificates, and each stanza has a key, the same on both. Make one with `openssl rand -hex 32`.
 
@@ -297,7 +297,9 @@ $ fbvault agent
 time=2026-12-29T23:13:14.550+01:00 level=INFO msg="agent started" address=0.0.0.0:8050 stanzas=[sales]
 ```
 
-It runs until Ctrl-C or `SIGTERM`, and then ends with exit code `0`. It reads the configuration file and the certificates when it starts: restart it after changing them. It logs a warning for each client that it refuses. The client gets the same error whether the stanza doesn't exist, has no `stanza-key` or has another one; only the log of the agent tells more.
+It runs until Ctrl-C or `SIGTERM`, and then ends with exit code `0`. It reads the configuration file and the certificates when it starts: restart it after changing them. It logs a warning for each client that it refuses. The client gets the same error whether the stanza doesn't exist, has no `stanza-key` or has another one; only the log of the agent tells more. It also logs the requests that fail.
+
+A command waits for the server as long as it does without an agent, but fails if the agent itself doesn't answer for 30 seconds. If the command is interrupted, or its machine disappears, the agent stops what it was doing for it.
 
 Both machines must have the same version of the protocol between them, which the same version of FBVault always has; otherwise the command fails and says so.
 
@@ -332,6 +334,8 @@ $ fbvault --stanza fb01 stanza-create
 It has no flags of its own. It connects to the server, checks that both Firebird and FBVault can use the [spool folder](#spool-folder), and creates the folders of the stanza in the repository. For the check, the server restores a file of one page in the spool folder, which FBVault then deletes; it touches no database. It doesn't save settings there: every command reads them from the configuration file, environment variables and flags.
 
 Running it again repeats the checks and keeps the backups, which is useful after changing the settings.
+
+If the stanza has an [agent](#agents), the agent makes the checks on its machine, with its settings, and the folders are created in the repository here. Its errors start with `the agent` and its address, and the paths in them are those of its machine.
 
 ### Backup
 
@@ -481,6 +485,8 @@ The argument is the database, an alias or its path on the server, as it was name
 Firebird records each run of `nbackup` on a database, whoever made it, in the system table `RDB$BACKUP_HISTORY`. `info` connects to the database, reads that table and looks for each backup in the repository: `BACKUP` is its ID, or `-` if it isn't there under this database name, because it was made outside FBVault, failed or was deleted. In the example, the next `diff` would fail, since the last level 0 backup isn't in the repository. `info` takes no lock and changes nothing.
 
 `TIME` is in UTC. Firebird 3 records the local time of the server without its time zone, so FBVault converts it with the current offset of the server: times from the other side of a daylight saving change are off by an hour. It also writes GUIDs in that table with their bytes in another order; `info` shows them as `list` and later versions do. With `--output json` it prints an array of objects with `number`, `level`, `time`, `guid`, `scn`, `file` (the path the server wrote to) and `backup`, which is `null` for `-`.
+
+The output is the same through an [agent](#agents).
 
 ### Verify
 

@@ -15,16 +15,18 @@ import (
 	"time"
 
 	"fbvault/internal/config"
+	"fbvault/internal/firebird"
 )
 
 const (
 	// connectTimeout limits the time to connect to an agent, and that of the TLS
 	// handshake.
 	connectTimeout = 30 * time.Second
-	// checkTimeout limits the time of Check.
+	// checkTimeout limits the time of Connect.
 	checkTimeout = time.Minute
 
 	maxFailure = 64 * 1024
+	maxAnswer  = 256 * 1024 * 1024
 )
 
 // Client uses the agent of a stanza. It is safe for concurrent use.
@@ -68,11 +70,9 @@ func NewClient(cfg *config.Config) (*Client, error) {
 	}, nil
 }
 
-// Close closes the connections that no request uses.
-func (c *Client) Close() { c.http.CloseIdleConnections() }
-
-// Check checks that the agent answers, and that it serves the stanza.
-func (c *Client) Check(ctx context.Context) error {
+// Connect checks that the agent answers, and that it serves the stanza. The
+// other methods work without it, but it explains more errors.
+func (c *Client) Connect(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	response, err := c.do(ctx, http.MethodGet, checkPath, nil)
@@ -84,6 +84,40 @@ func (c *Client) Check(ctx context.Context) error {
 	}
 	if err := response.Body.Close(); err != nil {
 		return c.wrap(err)
+	}
+	return nil
+}
+
+// Version returns the version of the server.
+func (c *Client) Version(ctx context.Context) (version string, err error) {
+	err = c.call(ctx, http.MethodGet, versionPath, &version)
+	return version, err
+}
+
+// Check checks that the server and the agent can use each other's files in the
+// spool folder.
+func (c *Client) Check(ctx context.Context) error {
+	var nothing any
+	return c.call(ctx, http.MethodPost, spoolPath, &nothing)
+}
+
+// History returns the runs of nbackup that Firebird recorded in a database.
+func (c *Client) History(ctx context.Context, database string) (history []firebird.HistoryEntry, err error) {
+	query := url.Values{databaseParameter: {database}}
+	err = c.call(ctx, http.MethodGet, historyPath+"?"+query.Encode(), &history)
+	return history, err
+}
+
+// call sends a request and reads its answer. It waits as long as the agent is
+// there: the server may rightly take long.
+func (c *Client) call(ctx context.Context, method, path string, answer any) (err error) {
+	response, err := c.do(ctx, method, path, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, response.Body.Close()) }()
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxAnswer)).Decode(answer); err != nil {
+		return c.wrap(fmt.Errorf("read its answer: %w", err))
 	}
 	return nil
 }
@@ -107,14 +141,14 @@ func mayBeRefused(err error) bool {
 // do sends a request, and returns its answer if it is a success. The caller
 // must close its body.
 func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, method, "https://"+c.address+path, body)
+	request, err := http.NewRequestWithContext(ctx, method, "https://"+c.address+path, body) //nolint:gosec // the address is a setting
 	if err != nil {
 		return nil, c.wrap(err)
 	}
 	request.Header.Set(protocolHeader, protocol)
 	request.Header.Set(stanzaHeader, c.stanza)
 	request.Header.Set(keyHeader, keyScheme+base64.StdEncoding.EncodeToString([]byte(c.key)))
-	response, err := c.http.Do(request)
+	response, err := c.http.Do(request) //nolint:gosec // the address is a setting
 	if err != nil {
 		return nil, c.wrap(err)
 	}

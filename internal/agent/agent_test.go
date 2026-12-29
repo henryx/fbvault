@@ -1,17 +1,21 @@
 package agent
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"fbvault/internal/config"
+	"fbvault/internal/firebird"
 )
 
 const key = "a key of sales, with spaces and è"
@@ -22,7 +26,7 @@ func bearer(key string) string { return keyScheme + base64.StdEncoding.EncodeToS
 func TestAuthenticate(t *testing.T) {
 	server := NewServer(slog.New(slog.DiscardHandler), &config.AgentConfig{Stanzas: map[string]*config.Config{
 		"sales": {StanzaKey: key}, "empty": {},
-	}})
+	}}, func(*config.Config) Firebird { return nil })
 	refused := `{"error":"` + errRefused.Error() + `"}` + "\n"
 	tests := []struct {
 		name, protocol, stanza, key string
@@ -84,4 +88,61 @@ func TestCheckAnswer(t *testing.T) {
 			}
 		})
 	}
+}
+
+type fakeFirebird struct {
+	history []firebird.HistoryEntry
+	err     error
+	asked   string // the database
+}
+
+func (f *fakeFirebird) Version(context.Context) (string, error) { return "Firebird 5", f.err }
+
+func (f *fakeFirebird) Check(context.Context) error { return f.err }
+
+func (f *fakeFirebird) History(_ context.Context, database string) ([]firebird.HistoryEntry, error) {
+	f.asked = database
+	return f.history, f.err
+}
+
+// direct sends the requests of a client to a handler, without a connection.
+type direct struct{ handler http.Handler }
+
+func (d direct) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	d.handler.ServeHTTP(w, r)
+	return w.Result(), nil
+}
+
+func TestRequests(t *testing.T) {
+	const database = "/data/a b&ü?.fdb"
+	fb := &fakeFirebird{history: []firebird.HistoryEntry{
+		{Number: 1, Level: 0, Time: time.Date(2026, 12, 29, 12, 0, 1, 0, time.UTC), GUID: "{A}", SCN: 7, File: "/tmp/<a>"},
+		{Number: 2, Level: 1},
+	}}
+	server := NewServer(slog.New(slog.DiscardHandler), &config.AgentConfig{Stanzas: map[string]*config.Config{"sales": {StanzaKey: key}}},
+		func(cfg *config.Config) Firebird { assert.Equal(t, config.Secret(key), cfg.StanzaKey); return fb })
+	client := &Client{http: &http.Client{Transport: direct{server.handler()}}, address: "h:1", stanza: "sales", key: key}
+
+	require.NoError(t, client.Connect(t.Context()))
+	version, err := client.Version(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "Firebird 5", version)
+	require.NoError(t, client.Check(t.Context()))
+	history, err := client.History(t.Context(), database)
+	require.NoError(t, err)
+	assert.Equal(t, fb.history, history)
+	assert.Equal(t, database, fb.asked)
+
+	fb.history = []firebird.HistoryEntry{}
+	history, err = client.History(t.Context(), database)
+	require.NoError(t, err)
+	assert.Equal(t, fb.history, history, "empty, as without an agent, and not nil")
+
+	fb.err = errors.New("no such <database>")
+	_, err = client.Version(t.Context())
+	require.EqualError(t, err, "the agent h:1: no such <database>")
+	require.EqualError(t, client.Check(t.Context()), "the agent h:1: no such <database>")
+	_, err = client.History(t.Context(), database)
+	require.EqualError(t, err, "the agent h:1: no such <database>")
 }

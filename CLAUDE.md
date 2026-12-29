@@ -48,6 +48,7 @@ flowchart TD
     job -.-> local
     local --> config
     agent --> config
+    agent --> firebird
     local --> firebird
     repo --> storage
     repo --> lock

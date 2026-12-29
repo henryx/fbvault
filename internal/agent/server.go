@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"fbvault/internal/config"
+	"fbvault/internal/firebird"
 )
 
 const (
@@ -32,15 +33,29 @@ const (
 	maxHeader = 16 * 1024
 )
 
-// Server is an agent. It is safe for concurrent use.
-type Server struct {
-	logger *slog.Logger
-	cfg    *config.AgentConfig
+// Firebird is what an agent needs of the Firebird side of a stanza. It must be
+// safe for concurrent use.
+type Firebird interface {
+	Version(ctx context.Context) (string, error)
+	Check(ctx context.Context) error
+	History(ctx context.Context, database string) ([]firebird.HistoryEntry, error)
 }
 
-// NewServer returns the agent with the settings of cfg. Run runs it.
-func NewServer(logger *slog.Logger, cfg *config.AgentConfig) *Server {
-	return &Server{logger: logger, cfg: cfg}
+// Server is an agent. It is safe for concurrent use.
+type Server struct {
+	logger  *slog.Logger
+	cfg     *config.AgentConfig
+	stanzas map[string]Firebird // by name, those of cfg
+}
+
+// NewServer returns the agent with the settings of cfg, which uses the server
+// of each stanza with what open returns. Run runs it.
+func NewServer(logger *slog.Logger, cfg *config.AgentConfig, open func(*config.Config) Firebird) *Server {
+	s := &Server{logger: logger, cfg: cfg, stanzas: make(map[string]Firebird)}
+	for name, stanza := range cfg.Stanzas {
+		s.stanzas[name] = open(stanza)
+	}
+	return s
 }
 
 // Run serves the stanzas until ctx is done, which is not an error. It then
@@ -103,7 +118,41 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET "+checkPath, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.Handle("GET "+versionPath, s.answer(func(fb Firebird, r *http.Request) (any, error) {
+		return fb.Version(r.Context())
+	}))
+	mux.Handle("POST "+spoolPath, s.answer(func(fb Firebird, r *http.Request) (any, error) {
+		return nil, fb.Check(r.Context())
+	}))
+	mux.Handle("GET "+historyPath, s.answer(func(fb Firebird, r *http.Request) (any, error) {
+		return fb.History(r.Context(), r.URL.Query().Get(databaseParameter))
+	}))
 	return s.authenticate(mux)
+}
+
+// answer answers a request, already authenticated, with what do returns for the
+// stanza. The context of the request ends when the client goes away or the
+// agent stops.
+func (s *Server) answer(do func(Firebird, *http.Request) (any, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stanza := r.Header.Get(stanzaHeader)
+		result, err := do(s.stanzas[stanza], r)
+		var data []byte
+		if err == nil {
+			data, err = json.Marshal(result)
+		}
+		if err != nil {
+			// The user of the client sees it, and that of this machine may have to
+			// solve it.
+			s.logger.Warn("request failed", "stanza", stanza, "path", r.URL.Path, "error", err)
+			s.fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := w.Write(data); err != nil {
+			s.logger.Debug("can't answer", "error", err)
+		}
+	})
 }
 
 // errRefused doesn't tell which of the two it is: a client must not learn which

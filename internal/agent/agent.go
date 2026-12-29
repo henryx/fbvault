@@ -28,7 +28,15 @@ const (
 	keyScheme      = "Bearer "
 )
 
-const checkPath = "/check"
+// The requests. Their answers are JSON.
+const (
+	checkPath   = "/check"       // whether the agent serves the stanza
+	versionPath = "/version"     // a string
+	spoolPath   = "/spool/check" // nothing
+	historyPath = "/history"     // []firebird.HistoryEntry
+
+	databaseParameter = "database"
+)
 
 // failure is the body of an answer that is not a success.
 type failure struct {

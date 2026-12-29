@@ -24,7 +24,7 @@ var (
 	errTypeOfMode     = errors.New("--type is only for the mode physical")
 	errSetWithoutDB   = errors.New("--set needs --db")
 	errTimeout        = errors.New("wrong --timeout")
-	errNoAgent        = errors.New("the agent answers, but using one is not available yet")
+	errNoAgent        = errors.New("the agent answers, but backups and restores through one are not available yet")
 )
 
 // buildVersion is the version of the binary, as a type that kong can pass to
@@ -141,7 +141,7 @@ type infoCmd struct {
 
 // Run is called by kong.
 func (i *infoCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
-	fb, err := newFirebird(ctx, logger, cfg)
+	fb, err := newInspector(ctx, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ type stanzaCreateCmd struct{}
 
 // Run is called by kong.
 func (*stanzaCreateCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
-	fb, err := newFirebird(ctx, logger, cfg)
+	fb, err := newInspector(ctx, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -271,17 +271,46 @@ func (s *stanzaUnlockCmd) Run(ctx context.Context, logger *slog.Logger, cfg *con
 // newFirebird returns the Firebird side of a stanza.
 func newFirebird(ctx context.Context, logger *slog.Logger, cfg *config.Config) (*local.Firebird, error) {
 	if cfg.Agent != nil {
-		client, err := agent.NewClient(cfg)
-		if err != nil {
-			return nil, err
-		}
-		defer client.Close()
-		if err := client.Check(ctx); err != nil {
+		if _, err := connectAgent(ctx, cfg); err != nil {
 			return nil, err
 		}
 		return nil, errNoAgent
 	}
-	return local.New(logger, cfg, firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword))), nil
+	return newLocal(logger, cfg), nil
+}
+
+// inspector is what of the Firebird side an agent can do.
+type inspector interface {
+	job.Checker
+	job.HistoryServer
+}
+
+// newInspector returns the Firebird side of a stanza, for the commands that
+// make and restore no backup.
+func newInspector(ctx context.Context, logger *slog.Logger, cfg *config.Config) (inspector, error) {
+	if cfg.Agent != nil {
+		return connectAgent(ctx, cfg)
+	}
+	return newLocal(logger, cfg), nil
+}
+
+// connectAgent returns a client of the agent of a stanza. The end of the
+// command closes its connection.
+func connectAgent(ctx context.Context, cfg *config.Config) (*agent.Client, error) {
+	client, err := agent.NewClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := client.Connect(ctx); err != nil {
+		return nil, err
+	}
+	return client, nil
+}
+
+// newLocal returns the Firebird side of a stanza without an agent, or of one
+// that this agent serves.
+func newLocal(logger *slog.Logger, cfg *config.Config) *local.Firebird {
+	return local.New(logger, cfg, firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword)))
 }
 
 // agentCmd has the settings of the agent as its flags. Package config reads
@@ -296,7 +325,9 @@ type agentCmd struct {
 
 // Run is called by kong.
 func (*agentCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.AgentConfig) error {
-	return agent.NewServer(logger, cfg).Run(ctx)
+	return agent.NewServer(logger, cfg, func(stanza *config.Config) agent.Firebird {
+		return newLocal(logger.With("stanza", stanza.Stanza), stanza)
+	}).Run(ctx)
 }
 
 type versionCmd struct{}
