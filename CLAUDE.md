@@ -27,7 +27,7 @@ flowchart TD
         lock["internal/lock/<br>stanza lock"]
     end
     docs["docs/<br>man page"]
-    packaging["packaging/<br>RPM and deb packages"]
+    packaging["packaging/<br>RPM and deb packages, systemd service"]
     subgraph e2e["test/e2e/ (module fbvault/test/e2e)"]
         tests["test/e2e/<br>e2e tests"]
         withservices["cmd/withservices/<br>runs the integration tests with each Firebird"]

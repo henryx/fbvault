@@ -107,7 +107,7 @@ build_rpm() {
 	rm -rf "$PKG_DIR/rpm"
 	"$CONTAINER_TOOL" build -t fbvault-build-rpm - <<-END
 		FROM $RPM_IMAGE
-		RUN dnf -y install golang go-rpm-macros rpm-build && dnf clean all
+		RUN dnf -y install golang go-rpm-macros systemd-rpm-macros rpm-build && dnf clean all
 	END
 	# shellcheck disable=SC2016 # the variables are those of the container
 	in_container fbvault-build-rpm rpm '

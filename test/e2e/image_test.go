@@ -11,7 +11,9 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,14 +23,17 @@ import (
 
 const imageUser = "65532"
 
+func containerToolName() string {
+	if tool := os.Getenv("TEST_CONTAINER_TOOL"); tool != "" {
+		return tool
+	}
+	return "docker"
+}
+
 // containerTool runs docker or podman.
 func containerTool(t *testing.T, args ...string) result {
 	t.Helper()
-	tool := os.Getenv("TEST_CONTAINER_TOOL")
-	if tool == "" {
-		tool = "docker"
-	}
-	cmd := exec.CommandContext(t.Context(), tool, args...)
+	cmd := exec.CommandContext(t.Context(), containerToolName(), args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -133,5 +138,67 @@ path = "/repo"
 		run("restore", "--db", "Image", "--target", target)
 		assertRows(t, fb, target, 2)
 		cleanSpool(t, fb, stanza)
+	})
+}
+
+// The agent runs in a container, as the README says; the commands use the binary.
+func TestImageAgent(t *testing.T) {
+	name := image(t)
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		const stanza, database = "image02", "ImageAgent"
+		createDatabase(t, fb, database)
+		ca := newAuthority(t)
+		folder, port := t.TempDir(), freePort(t)
+		write := func(file, content string) {
+			t.Helper()
+			require.NoError(t, os.WriteFile(filepath.Join(folder, file), []byte(content), 0o644)) // the user of the image reads it
+		}
+		cert, key := ca.issue(t, "localhost")
+		for file, from := range map[string]string{"ca.crt": ca.file, "sales.crt": cert, "sales.key": key} {
+			data, err := os.ReadFile(from)
+			require.NoError(t, err)
+			write(file, string(data))
+		}
+		write("fbvault.toml", `[tls-agent]
+port = `+port+`
+ca-file = "/etc/fbvault/ca.crt"
+cert-file = "/etc/fbvault/sales.crt"
+key-file = "/etc/fbvault/sales.key"
+`+served(stanza, fb.DSN(), fb.Password, fb.SpoolPath, "/spool")+"allow-restore = true\n")
+		require.NoError(t, os.Chmod(folder, 0o755)) //nolint:gosec // as above
+		out, err := exec.CommandContext(t.Context(), "setfacl", "-m", "u:"+imageUser+":rwx", "-m", "d:u:"+imageUser+":rwx", fb.SpoolLocalPath).CombinedOutput()
+		require.NoError(t, err, string(out))
+
+		// The server is on a port of this host.
+		r := containerTool(t, "run", "-d", "--network", "host", "--stop-timeout", "600",
+			"-v", folder+":/etc/fbvault:ro,z", "-v", fb.SpoolLocalPath+":/spool:z", name, "agent", "--tls-agent-address", "0.0.0.0")
+		require.Equal(t, 0, r.code, r.stderr)
+		container := strings.TrimSpace(r.stdout)
+		t.Cleanup(func() {
+			ctx := context.WithoutCancel(t.Context()) // it is done by now
+			out, err := exec.CommandContext(ctx, containerToolName(), "rm", "-f", container).CombinedOutput()
+			assert.NoError(t, err, string(out))
+		})
+		require.Eventually(t, func() bool {
+			return strings.Contains(containerTool(t, "logs", container).stderr, "agent started")
+		}, 30*time.Second, 100*time.Millisecond)
+
+		clientCert, clientKey := ca.issue(t, "repository")
+		env := []string{
+			"FBVAULT_STANZA=" + stanza, "FBVAULT_STANZA_KEY=" + stanzaKey, "FBVAULT_REPO_PATH=" + t.TempDir(),
+			"FBVAULT_AGENT_ADDRESS=localhost", "FBVAULT_AGENT_PORT=" + port, "FBVAULT_AGENT_CA_FILE=" + ca.file,
+			"FBVAULT_AGENT_CERT_FILE=" + clientCert, "FBVAULT_AGENT_KEY_FILE=" + clientKey,
+		}
+		addRow(t, fb, database)
+		const target = "/var/lib/firebird/data/image-agent.fdb"
+		for _, args := range [][]string{{"stanza-create"}, {"backup", "--db", database}, {"restore", "--db", database, "--target", target}} {
+			r := fbvaultEnv(t, env, args...)
+			require.Equal(t, 0, r.code, r.stderr)
+		}
+		assertRows(t, fb, target, 1)
+		cleanSpool(t, fb, stanza)
+
+		require.Equal(t, 0, containerTool(t, "stop", container).code)
+		assert.Equal(t, "0\n", containerTool(t, "inspect", "--format", "{{.State.ExitCode}}", container).stdout)
 	})
 }

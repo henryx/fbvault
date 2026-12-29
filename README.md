@@ -31,6 +31,21 @@ $ sudo apt install ./fbvault_*.deb     # Debian
 
 Each package installs `fbvault`, its man page (`man fbvault`), this README, the changelog and the licences. It also creates the empty folder `/etc/fbvault` for the [configuration file](#configuration); if you put one there, removing the package keeps it. The packages are not signed: `dnf` and `apt` install them anyway, while plain `rpm -i` on Fedora needs `--nosignature`.
 
+Both packages have a systemd service for the [agent](#agents), `fbvault-agent`, neither enabled nor started, and create the system user `fbvault` that it runs as. On the machine of the Firebird server, write `/etc/fbvault/fbvault.toml`, copy the [certificates](#certificates) to `/etc/fbvault/tls`, give the user access to them and to the [spool folder](#spool-folder), then start it:
+
+```sh
+sudo chown -R root:fbvault /etc/fbvault/fbvault.toml /etc/fbvault/tls
+sudo chmod 640 /etc/fbvault/fbvault.toml /etc/fbvault/tls/*
+sudo chmod 750 /etc/fbvault/tls
+sudo setfacl -m u:firebird:rwx,u:fbvault:rwx -m d:u:firebird:rwx,d:u:fbvault:rwx /srv/firebird/spool
+sudo systemctl enable --now fbvault-agent
+journalctl -u fbvault-agent
+```
+
+After changing the file or the certificates, run `sudo systemctl restart fbvault-agent`. For `archive` backups the user must also read the [files of the databases](#archive-backups).
+
+The service starts again after a crash, but not if the configuration is wrong. To stop, it has 10 minutes, since it may have to unlock a database first. It can't write to `/usr`, `/boot` and `/etc`, has a `/tmp` of its own, so the spool folder can't be there, and can't use a port below 1024. An update of the package restarts the agent if it is running, which interrupts its backups and restores. Removing the package stops it, and keeps the user and the configuration.
+
 To build the packages from source, run `make rpm` or `make deb`, which write them to `dist/packages`. You need Go, and `docker` or `podman`: the build runs in a container of the distribution, so you don't have to install its packaging tools. It packages the last commit, without uncommitted changes; to package another one, add `PKG_REF=<commit or tag>`. The version of a package built between two releases includes the number of commits and the hash, as in `0.2.0^3.gabc1234` for Fedora or `0.2.0+git3.gabc1234` for Debian, so the next release replaces it.
 
 The source package bundles the Go modules that FBVault is built with, since Debian doesn't have them all. The packages therefore build without network access, and they declare the licences of the modules.
@@ -68,6 +83,20 @@ setfacl -m u:65532:rwx -m d:u:65532:rwx /srv/firebird/spool
 Alternatively, run the container as a user that already has access, with `--user UID:GID`.
 
 Mount the repository folder at `repo-path`, writable by the same user. It also holds the stanza lock (see [Concurrent commands](#concurrent-commands)), so there is nothing more to mount. If you set `lock-path`, however, mount a folder of the host there too, also writable by the user: a folder inside the container is lost when it ends, and two containers would not see each other's lock.
+
+### Agent in a container
+
+To run the [agent](#agents) in a container, on the machine of the Firebird server:
+
+```sh
+docker run -d --name fbvault-agent --restart unless-stopped --stop-timeout 600 \
+    -p 8050:8050 \
+    -v /etc/fbvault:/etc/fbvault:ro \
+    -v /srv/firebird/spool:/srv/firebird/spool \
+    quay.io/kubebird/fbvault:<version> agent --tls-agent-address 0.0.0.0
+```
+
+The user `65532` must read the configuration file, the certificates and their key, and have the access to the spool folder described above. The agent takes the settings of the stanzas only from the file, so `sql-password` must be there too. For `archive` backups, mount also the folder of the databases, read-only, at `data-local-path`. `--stop-timeout` gives the agent time to unlock a database before Docker kills it.
 
 ## Repository
 
@@ -290,7 +319,7 @@ Without `allow-restore`, the machine of the repository can only make backups and
 
 The commands other than `agent` refuse a stanza that has a `stanza-key` but no `agent-address`, so nobody makes a backup outside the repository by mistake on the machine of the Firebird server.
 
-Start the agent on the machine of the Firebird server:
+Start the agent on the machine of the Firebird server, by hand as here, or as a [service](#rpm-and-deb-packages) or a [container](#agent-in-a-container):
 
 ```text
 $ fbvault agent

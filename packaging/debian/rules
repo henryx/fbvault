@@ -12,7 +12,7 @@ include /usr/share/dpkg/pkg-info.mk
 BINARY_VERSION ?= $(DEB_VERSION_UPSTREAM)
 
 %:
-	dh $@
+	dh $@ --with installsysusers
 
 # The Makefile is for development: don't let debhelper use it.
 override_dh_auto_configure:
@@ -29,6 +29,11 @@ override_dh_auto_install:
 
 override_dh_auto_clean:
 	rm -rf debian/build debian/.gocache
+
+# The agent needs a configuration first. An update restarts it if it is running;
+# fbvault.prerm stops it when the package is removed.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start --restart-after-upgrade
 
 override_dh_installchangelogs:
 	dh_installchangelogs CHANGELOG.md

@@ -12,6 +12,7 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 - The command `agent` runs on the machine of a Firebird server, for the machine of the repository to back it up without a shared
   folder. They authenticate each other with TLS certificates and a `stanza-key`; the other settings are `agent-*`, `tls-agent-*`
   and `allow-restore`, without which the agent refuses restores.
+- The RPM and deb packages have a systemd service for the agent, `fbvault-agent`, not enabled, and create its user `fbvault`.
 
 ### Changed
 

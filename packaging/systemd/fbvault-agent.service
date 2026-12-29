@@ -1,0 +1,41 @@
+[Unit]
+Description=FBVault agent, for backups of the local Firebird server
+Documentation=man:fbvault(1) https://github.com/henryx/fbvault#agents
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=fbvault
+Group=fbvault
+ExecStart=/usr/bin/fbvault agent
+Restart=on-failure
+RestartSec=2
+# A wrong configuration would only fail again.
+RestartPreventExitStatus=2
+# It may have to unlock a database, which merges the changes made meanwhile.
+TimeoutStopSec=10min
+
+# The paths of the spool folder and of the databases are settings, so they can't
+# be listed here: ProtectSystem=strict would make them read-only.
+ProtectSystem=full
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

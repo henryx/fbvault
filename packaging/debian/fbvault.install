@@ -1,1 +1,3 @@
 debian/build/fbvault usr/bin
+packaging/systemd/fbvault-agent.service usr/lib/systemd/system
+packaging/systemd/fbvault.conf usr/lib/sysusers.d

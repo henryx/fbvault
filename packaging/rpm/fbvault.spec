@@ -22,6 +22,8 @@ Source1:        fbvault-%{binary_version}-vendor.tar.gz
 ExclusiveArch:  %{golang_arches}
 BuildRequires:  golang >= 1.27
 BuildRequires:  go-rpm-macros
+BuildRequires:  systemd-rpm-macros
+%{?systemd_ordering}
 
 %description
 FBVault makes full, differential and incremental backups of Firebird databases
@@ -41,6 +43,8 @@ go build -trimpath -ldflags "-s -w -X main.version=%{binary_version}" -o fbvault
 install -Dpm 0755 fbvault %{buildroot}%{_bindir}/fbvault
 install -Dpm 0644 docs/fbvault.1 %{buildroot}%{_mandir}/man1/fbvault.1
 install -d %{buildroot}%{_sysconfdir}/fbvault
+install -Dpm 0644 packaging/systemd/fbvault-agent.service %{buildroot}%{_unitdir}/fbvault-agent.service
+install -Dpm 0644 packaging/systemd/fbvault.conf %{buildroot}%{_sysusersdir}/fbvault.conf
 # The licences of the modules, in their folders.
 find vendor -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' \) \
 	-exec install -Dpm 0644 {} %{buildroot}%{_licensedir}/fbvault/{} \;
@@ -48,6 +52,15 @@ find vendor -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*
 %check
 export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=vendor
 go test ./...
+
+%post
+%systemd_post fbvault-agent.service
+
+%preun
+%systemd_preun fbvault-agent.service
+
+%postun
+%systemd_postun_with_restart fbvault-agent.service
 
 %files
 %license LICENSE
@@ -58,6 +71,8 @@ go test ./...
 %{_bindir}/fbvault
 %{_mandir}/man1/fbvault.1*
 %dir %{_sysconfdir}/fbvault
+%{_unitdir}/fbvault-agent.service
+%{_sysusersdir}/fbvault.conf
 
 %changelog
 * Tue Dec 29 2026 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.3.0-1
