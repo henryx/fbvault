@@ -3,6 +3,7 @@ package job
 import (
 	"cmp"
 	"context"
+	"log/slog"
 	"slices"
 
 	"fbvault/internal/config"
@@ -24,8 +25,29 @@ type HistoryEntry struct {
 
 // List returns the backups of a database in the repository, or those of all the
 // databases of the stanza if database is empty, by database and start time. It
-// takes no lock and doesn't use the server.
-func List(cfg *config.Config, database string) ([]repo.Backup, error) {
+// takes no lock and doesn't use the server. It logs a warning for each damaged
+// one.
+func List(logger *slog.Logger, cfg *config.Config, database string) ([]repo.Backup, error) {
+	backups, err := readBackups(cfg, database)
+	return backups, warnDamaged(logger, err)
+}
+
+// warnDamaged logs a warning for each damaged file that an error tells about,
+// and returns the error if it is another one.
+func warnDamaged(logger *slog.Logger, err error) error {
+	damaged := repo.DamagedIn(err)
+	if damaged == nil {
+		return err
+	}
+	for _, d := range damaged {
+		logger.Warn("ignoring a damaged file in the repository", "file", d.Path, "error", d.Err)
+	}
+	return nil
+}
+
+// readBackups is List, but if some backups are damaged it returns the others
+// with a repo.DamagedError.
+func readBackups(cfg *config.Config, database string) ([]repo.Backup, error) {
 	repository := repo.New(cfg.RepoPath)
 	if err := requireStanza(cfg, repository); err != nil {
 		return nil, err
@@ -34,18 +56,18 @@ func List(cfg *config.Config, database string) ([]repo.Backup, error) {
 		return repository.Backups(cfg.Stanza, database)
 	}
 	backups, err := repository.AllBackups(cfg.Stanza)
-	if err != nil {
+	if err != nil && repo.DamagedIn(err) == nil {
 		return nil, err
 	}
 	// Those of a database are already by start time.
 	slices.SortStableFunc(backups, func(a, b repo.Backup) int { return cmp.Compare(a.Database, b.Database) })
-	return backups, nil
+	return backups, err
 }
 
 // History returns the runs of nbackup that Firebird recorded in a database, an
 // alias or a path on the server, whoever made them. It takes no lock.
-func History(ctx context.Context, cfg *config.Config, server HistoryServer, database string) ([]HistoryEntry, error) {
-	backups, err := List(cfg, database)
+func History(ctx context.Context, logger *slog.Logger, cfg *config.Config, server HistoryServer, database string) ([]HistoryEntry, error) {
+	backups, err := List(logger, cfg, database)
 	if err != nil {
 		return nil, err
 	}

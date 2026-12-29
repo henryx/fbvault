@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"fbvault/internal/config"
@@ -85,20 +86,22 @@ func watchCancel(ctx context.Context, cancel context.CancelFunc, logger *slog.Lo
 }
 
 // Status returns the last backups and restores of a stanza, the newest first.
-// It takes no lock and doesn't use the server.
-func Status(cfg *config.Config) ([]repo.Job, error) {
+// It takes no lock and doesn't use the server. It logs a warning for each
+// damaged record.
+func Status(logger *slog.Logger, cfg *config.Config) ([]repo.Job, error) {
 	repository := repo.New(cfg.RepoPath)
 	if err := requireStanza(cfg, repository); err != nil {
 		return nil, err
 	}
-	return repository.Jobs(cfg.Stanza)
+	jobs, err := repository.Jobs(cfg.Stanza)
+	return jobs, warnDamaged(logger, err)
 }
 
 // Cancel asks the running backup or restore of a stanza to stop, and waits
 // until it ends. It fails if none is running, or if the job ended in another
 // way.
 func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
-	jobs, err := Status(cfg)
+	jobs, err := Status(logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -117,8 +120,11 @@ func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error 
 			return fmt.Errorf("wait for the end of the job: %w", ctx.Err())
 		case <-time.After(cancelPoll / 5):
 		}
-		if jobs, err = repository.Jobs(cfg.Stanza); err != nil {
+		if jobs, err = repository.Jobs(cfg.Stanza); err != nil && repo.DamagedIn(err) == nil {
 			return err
+		}
+		if err != nil && !slices.ContainsFunc(jobs, target.Same) {
+			return fmt.Errorf("can't tell how the job ended: %w", err)
 		}
 		for _, j := range jobs {
 			if !j.Same(target) || j.State == repo.Running {

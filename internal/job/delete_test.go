@@ -40,7 +40,7 @@ func addBackups(t *testing.T, cfg *config.Config, databases ...string) (full1, d
 
 func listed(t *testing.T, cfg *config.Config, database string) []string {
 	t.Helper()
-	backups, err := List(cfg, database)
+	backups, err := List(slog.New(slog.DiscardHandler), cfg, database)
 	require.NoError(t, err)
 	result := []string{}
 	for _, b := range backups {

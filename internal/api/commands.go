@@ -104,8 +104,8 @@ type listCmd struct {
 }
 
 // Run is called by kong.
-func (l *listCmd) Run(cfg *config.Config, stdout io.Writer) error {
-	backups, err := job.List(cfg, l.DB)
+func (l *listCmd) Run(logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
+	backups, err := job.List(logger, cfg, l.DB)
 	if err != nil {
 		return err
 	}
@@ -118,8 +118,8 @@ type infoCmd struct {
 }
 
 // Run is called by kong.
-func (i *infoCmd) Run(ctx context.Context, cfg *config.Config, stdout io.Writer) error {
-	history, err := job.History(ctx, cfg, newServer(cfg), i.Database)
+func (i *infoCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
+	history, err := job.History(ctx, logger, cfg, newServer(cfg), i.Database)
 	if err != nil {
 		return err
 	}
@@ -131,8 +131,8 @@ type statusCmd struct {
 }
 
 // Run is called by kong.
-func (s *statusCmd) Run(cfg *config.Config, stdout io.Writer) error {
-	jobs, err := job.Status(cfg)
+func (s *statusCmd) Run(logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
+	jobs, err := job.Status(logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -168,10 +168,10 @@ func (e *expireCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Co
 		return job.Expire(ctx, logger, cfg, e.DB)
 	}
 	backups, err := job.ListExpired(cfg, e.DB)
-	if err != nil {
+	if err != nil && repo.DamagedIn(err) == nil {
 		return err
 	}
-	return printBackups(stdout, "text", backups)
+	return errors.Join(err, printBackups(stdout, "text", backups))
 }
 
 type stanzaCreateCmd struct{}

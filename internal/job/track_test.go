@@ -31,7 +31,7 @@ func (s slowServer) Backup(ctx context.Context, _, file string, _ int) error {
 
 func lastJob(t *testing.T, cfg *config.Config) repo.Job {
 	t.Helper()
-	jobs, err := Status(cfg)
+	jobs, err := Status(slog.New(slog.DiscardHandler), cfg)
 	require.NoError(t, err)
 	require.NotEmpty(t, jobs)
 	return jobs[0]
@@ -65,7 +65,7 @@ func TestCancel(t *testing.T) {
 
 func TestStatus(t *testing.T) {
 	cfg := testConfig(t)
-	_, err := Status(cfg)
+	_, err := Status(slog.New(slog.DiscardHandler), cfg)
 	require.ErrorContains(t, err, "stanza-create")
 
 	cfg = backupConfig(t)

@@ -97,33 +97,38 @@ func (r *Repo) StanzaExists(stanza string) (bool, error) {
 }
 
 // AllBackups returns the backups of all the databases of a stanza. Those of a
-// database are together, by start time.
+// database are together, by start time. If some are damaged, it returns the
+// others with a DamagedError.
 func (r *Repo) AllBackups(stanza string) ([]Backup, error) {
 	entries, err := os.ReadDir(r.stanzaFolder(stanza))
 	if err != nil {
 		return nil, fmt.Errorf("list the databases: %w", err)
 	}
 	var all []Backup
+	var damaged []Damaged
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
 		backups, err := readBackups(filepath.Join(r.stanzaFolder(stanza), entry.Name()))
-		if err != nil {
+		files := DamagedIn(err)
+		if err != nil && files == nil {
 			return nil, err
 		}
 		all = append(all, backups...)
+		damaged = append(damaged, files...)
 	}
-	return all, nil
+	return all, damagedError(damaged)
 }
 
-// Backups returns the backups of a database, by start time.
+// Backups returns the backups of a database, by start time. If some are
+// damaged, it returns the others with a DamagedError.
 func (r *Repo) Backups(stanza, database string) ([]Backup, error) {
 	return readBackups(r.databaseFolder(stanza, database))
 }
 
 // readBackups returns the backups in the folder of a database, which may be
-// missing.
+// missing. If some are damaged, it returns the others with a DamagedError.
 func readBackups(folder string) ([]Backup, error) {
 	entries, err := os.ReadDir(folder)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -133,6 +138,7 @@ func readBackups(folder string) ([]Backup, error) {
 		return nil, fmt.Errorf("list the backups: %w", err)
 	}
 	var backups []Backup
+	var damaged []Damaged
 	for _, entry := range entries {
 		if strings.HasPrefix(entry.Name(), ".") {
 			continue
@@ -144,16 +150,20 @@ func readBackups(folder string) ([]Backup, error) {
 			if _, statErr := os.Stat(filepath.Dir(path)); errors.Is(statErr, fs.ErrNotExist) {
 				continue
 			}
+			damaged = append(damaged, damagedBackup(folder, entry.Name(), errors.New("the file is missing")))
+			continue
 		}
 		if err != nil {
 			return nil, fmt.Errorf("read the backup %s: %w", entry.Name(), err)
 		}
 		var b Backup
 		if err := json.Unmarshal(data, &b); err != nil {
-			return nil, fmt.Errorf("read %s: %w", path, err)
+			damaged = append(damaged, damagedBackup(folder, entry.Name(), err))
+			continue
 		}
 		if b.ID != entry.Name() {
-			return nil, fmt.Errorf("read %s: it is of the backup %q", path, b.ID)
+			damaged = append(damaged, damagedBackup(folder, entry.Name(), fmt.Errorf("it is of the backup %q", b.ID)))
+			continue
 		}
 		if b.Mode == "" {
 			b.Mode = Physical // made before the other modes existed
@@ -163,7 +173,7 @@ func readBackups(folder string) ([]Backup, error) {
 	slices.SortFunc(backups, func(a, b Backup) int {
 		return cmp.Or(a.Start.Compare(b.Start), cmp.Compare(a.ID, b.ID))
 	})
-	return backups, nil
+	return backups, damagedError(damaged)
 }
 
 // Add stores a backup, whose data is src, and returns it with its file and stop

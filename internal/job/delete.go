@@ -13,7 +13,8 @@ import (
 )
 
 // Delete deletes the backup of a database with an ID. If other backups need
-// it, it deletes them too with cascade, and fails without.
+// it, it deletes them too with cascade, and fails without. While the database
+// has damaged backups it deletes only those, since they may need the others.
 func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, database, id string, cascade bool) (err error) {
 	repository := repo.New(cfg.RepoPath)
 	held, err := lockStanza(cfg, repository)
@@ -22,13 +23,21 @@ func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 	}
 	defer func() { err = errors.Join(err, held.Release()) }()
 
-	backups, err := List(cfg, database)
-	if err != nil {
+	backups, err := readBackups(cfg, database)
+	damaged := repo.DamagedIn(err)
+	if err != nil && damaged == nil {
 		return err
 	}
+	target := repo.Backup{ID: id, Database: database}
 	i := slices.IndexFunc(backups, func(b repo.Backup) bool { return b.ID == id })
-	if i < 0 {
+	switch {
+	case slices.ContainsFunc(damaged, func(d repo.Damaged) bool { return d.ID == id }):
+	case i < 0:
 		return fmt.Errorf("the backup %s of %s is not in the repository", id, database)
+	case damaged != nil:
+		return fmt.Errorf("can't tell whether another backup needs %s: %w: delete the damaged one first", id, err)
+	default:
+		target = backups[i]
 	}
 	dependents := repo.DependsOn(backups, id)
 	if len(dependents) > 0 && !cascade {
@@ -38,11 +47,12 @@ func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 		}
 		return fmt.Errorf("other backups need %s: %s: delete them first, or all together with --cascade", id, strings.Join(ids, ", "))
 	}
-	return deleteBackups(ctx, logger, cfg, repository, append([]repo.Backup{backups[i]}, dependents...))
+	return deleteBackups(ctx, logger, cfg, repository, append([]repo.Backup{target}, dependents...))
 }
 
 // Expire deletes the backups that the retention setting doesn't keep, of a
-// database or of all those of the stanza if database is empty.
+// database or of all those of the stanza if database is empty. It deletes none
+// of a database that has a damaged one, and fails at the end.
 func Expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, database string) (err error) {
 	repository := repo.New(cfg.RepoPath)
 	held, err := lockStanza(cfg, repository)
@@ -55,26 +65,35 @@ func Expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 
 // expire is Expire for a caller that has the lock of the stanza.
 func expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, database string) error {
-	expired, err := ListExpired(cfg, database)
-	if err != nil {
-		return err
+	expired, damagedErr := ListExpired(cfg, database)
+	if damagedErr != nil && repo.DamagedIn(damagedErr) == nil {
+		return damagedErr
 	}
 	if err := deleteBackups(ctx, logger, cfg, repository, expired); err != nil {
 		return err
 	}
 	logger.Info("expire completed", "deleted", len(expired))
-	return nil
+	return damagedErr
 }
 
 // ListExpired returns the backups that Expire would delete, in the order of
-// List. It takes no lock.
+// List. If a database has a damaged backup, which may need the others, it
+// returns those of the other databases with a repo.DamagedError. It takes no
+// lock.
 func ListExpired(cfg *config.Config, database string) ([]repo.Backup, error) {
 	if cfg.RetentionFull == 0 {
 		return nil, fmt.Errorf("%w: repo-retention-full", config.ErrMissing)
 	}
-	backups, err := List(cfg, database)
-	if err != nil {
+	backups, err := readBackups(cfg, database)
+	damaged := repo.DamagedIn(err)
+	if err != nil && damaged == nil {
 		return nil, err
+	}
+	if damaged != nil {
+		err = fmt.Errorf("nothing expires of a database with a damaged backup: %w: delete it with delete --set", err)
+		backups = slices.DeleteFunc(backups, func(b repo.Backup) bool {
+			return slices.ContainsFunc(damaged, func(d repo.Damaged) bool { return d.Database == b.Database })
+		})
 	}
 	var expired []repo.Backup
 	// The backups of a database are together.
@@ -86,7 +105,7 @@ func ListExpired(cfg *config.Config, database string) ([]repo.Backup, error) {
 		expired = append(expired, repo.Expired(backups[start:end], cfg.RetentionFull)...)
 		start = end
 	}
-	return expired, nil
+	return expired, err
 }
 
 // deleteBackups deletes backups, each after those that need it, so an

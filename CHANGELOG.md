@@ -7,6 +7,17 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- While a database has a damaged backup, `restore` needs `--set`, `delete` deletes only the damaged one, and `expire` deletes
+  nothing of that database.
+
+### Fixed
+
+- A damaged or missing `backup.json` no longer makes `list`, `info` and `backup` fail, nor `expire` for the other databases:
+  they log a warning or report the damaged file. `delete` can delete the damaged backup.
+- A damaged record of a job no longer makes `status` and `cancel` fail, and a power loss no longer leaves one empty.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

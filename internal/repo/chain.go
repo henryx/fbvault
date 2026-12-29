@@ -6,24 +6,38 @@ import (
 )
 
 // Chain returns the backups to restore, in order, for the one with an ID, or
-// for the latest one if id is empty.
+// for the latest one if id is empty. If the database has damaged backups, it
+// can't tell which is the latest.
 func (r *Repo) Chain(stanza, database, id string) ([]Backup, error) {
 	backups, err := r.Backups(stanza, database)
-	if err != nil {
+	damaged := DamagedIn(err)
+	if err != nil && damaged == nil {
 		return nil, err
 	}
-	if len(backups) == 0 {
+	if damaged != nil && id == "" {
+		return nil, fmt.Errorf("can't tell which backup of %s is the latest: choose one with --set: %w", database, err)
+	}
+	if len(backups) == 0 && damaged == nil {
 		return nil, fmt.Errorf("no backup of %s in the repository", database)
 	}
-	last := backups[len(backups)-1]
-	if id != "" {
+	var last Backup
+	if id == "" {
+		last = backups[len(backups)-1]
+	} else {
 		i := slices.IndexFunc(backups, func(b Backup) bool { return b.ID == id })
 		if i < 0 {
+			if slices.ContainsFunc(damaged, func(d Damaged) bool { return d.ID == id }) {
+				return nil, fmt.Errorf("the backup %s can't be used: %w", id, err)
+			}
 			return nil, fmt.Errorf("the backup %s is not in the repository", id)
 		}
 		last = backups[i]
 	}
-	return ChainOf(backups, last)
+	chain, chainErr := ChainOf(backups, last)
+	if chainErr != nil && damaged != nil {
+		return nil, fmt.Errorf("%w: %w", chainErr, err)
+	}
+	return chain, chainErr
 }
 
 // ChainOf returns the backups that one of the backups of a database needs, the

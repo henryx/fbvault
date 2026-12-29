@@ -56,8 +56,10 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 // backup makes a backup and returns its ID.
 func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, server Server, database, backupType string) (id string, err error) {
 	logger := t.logger
+	// A damaged one must not prevent new ones: the server chooses the base, and
+	// store checks that it is one of the others.
 	backups, err := repository.Backups(cfg.Stanza, database)
-	if err != nil {
+	if err := warnDamaged(logger, err); err != nil {
 		return "", err
 	}
 	var base base

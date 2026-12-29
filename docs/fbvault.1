@@ -53,6 +53,7 @@ Required.
 \fB\-s, \-\-set\fR \fIID\fR
 The backup to restore.
 The default is the latest, of any mode.
+Required if the database has a damaged backup in the repository.
 .TP
 \fB\-t, \-\-target\fR \fIPATH\fR
 Where the server creates the database.
@@ -107,6 +108,7 @@ Delete also the backups that need it, directly or not.
 Delete the backups that
 .B \-\-repo\-retention\-full
 doesn't keep.
+It deletes nothing of a database that has a damaged backup.
 .TP
 \fB\-d, \-\-db\fR \fINAME\fR
 Only the backups of this database.

@@ -80,6 +80,24 @@ The repository is where FBVault keeps backups, organised like a [pgBackRest repo
 
 `<database>` is the name given with `--db`, where characters other than letters, digits, `_`, `-` and `.` become `%XX`. An alias and the path of the same database are two names, with separate backups: always use the same one.
 
+### Damaged files
+
+If a `backup.json` is damaged or missing, FBVault can't use that backup, but the others stay available:
+
+| Command | With a damaged backup |
+|---|---|
+| `list`, `info` | shows the others, and logs a warning with the path of the damaged file |
+| `backup` | works, with the same warning, and never bases a new backup on the damaged one |
+| `restore` | needs `--set`, since the damaged backup may be the latest; it works if the chosen backup doesn't need the damaged one |
+| `delete` | can delete the damaged backup; it refuses to delete others of the same database until then, since the damaged one may need them |
+| `expire` | deletes nothing of that database, goes on with the others, and ends with exit code `1` |
+
+To go back to normal, put a good copy of the file in its place, if you have one, or delete the backup with `delete --set <ID>`: its ID is the name of its folder.
+
+If the record of a job in `job/<stanza>/` is damaged, `status` and `cancel` ignore it, with a warning.
+
+Damage to the data of a backup is found by its checksum, when `restore` reads it.
+
 ## Usage
 
 ```text
@@ -434,7 +452,7 @@ retention-full = 4
 expire-auto = true
 ```
 
-After each successful `backup`, the old backups of the same database expire, as if you had run `expire --db`; those of other databases stay. If the backup fails or is cancelled, nothing is deleted. To change this for a single backup, use `--repo-expire-auto` to turn it on, or `--repo-expire-auto=false` to turn it off.
+After each successful `backup`, the old backups of the same database expire, as if you had run `expire --db`; those of other databases stay. If the backup fails or is cancelled, or the database has a [damaged backup](#damaged-files), nothing is deleted. To change this for a single backup, use `--repo-expire-auto` to turn it on, or `--repo-expire-auto=false` to turn it off.
 
 `repo-expire-auto` needs `repo-retention-full`: without it, `backup` ends with exit code `2` before it starts. If the backup succeeds but an old one can't be deleted, the command ends with exit code `1`, and the error says that the new backup is stored. [`status`](#status) then shows the backup as `completed`.
 

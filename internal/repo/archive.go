@@ -6,8 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-
-	"fbvault/internal/storage"
 )
 
 func (r *Repo) lockedFile(stanza, database string) string {
@@ -18,26 +16,11 @@ func (r *Repo) lockedFile(stanza, database string) string {
 // that a later command can unlock it if this one is killed. guid is that of the
 // lock, or empty before it is known. The caller must have the lock of the
 // stanza.
-func (r *Repo) MarkLocked(stanza, database, guid string) (err error) {
-	path := r.lockedFile(stanza, database)
-	temporary := filepath.Join(filepath.Dir(path), "."+filepath.Base(path))
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("record that the database is locked: %w", err)
-		}
-	}()
-	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640) //nolint:gosec // in the repository
-	if err != nil {
-		return err
+func (r *Repo) MarkLocked(stanza, database, guid string) error {
+	if err := replaceFile(r.lockedFile(stanza, database), []byte(guid)); err != nil {
+		return fmt.Errorf("record that the database is locked: %w", err)
 	}
-	_, err = file.WriteString(guid)
-	if err := errors.Join(err, file.Sync(), file.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		return err
-	}
-	return storage.SyncFolder(filepath.Dir(path))
+	return nil
 }
 
 // Locked tells whether MarkLocked recorded a database, and with which GUID.

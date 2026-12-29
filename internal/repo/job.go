@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"fbvault/internal/lock"
+	"fbvault/internal/storage"
 )
 
 // The states of a job.
@@ -152,20 +153,28 @@ func (j *RunningJob) write() error {
 	if err != nil {
 		return fmt.Errorf("record the job: %w", err)
 	}
-	return replaceFile(filepath.Join(j.folder, j.name+jobExtension), append(data, '\n'))
-}
-
-// replaceFile writes a file so that a reader finds the old content or the new
-// one, never a part.
-func replaceFile(path string, data []byte) error {
-	temporary := filepath.Join(filepath.Dir(path), "."+filepath.Base(path))
-	if err := os.WriteFile(temporary, data, 0o640); err != nil { //nolint:gosec // as the other files of the repository
-		return fmt.Errorf("record the job: %w", err)
-	}
-	if err := os.Rename(temporary, path); err != nil {
+	if err := replaceFile(filepath.Join(j.folder, j.name+jobExtension), append(data, '\n')); err != nil {
 		return fmt.Errorf("record the job: %w", err)
 	}
 	return nil
+}
+
+// replaceFile writes a file so that a reader finds the old content or the new
+// one, never a part, also after a crash of the system.
+func replaceFile(path string, data []byte) error {
+	temporary := filepath.Join(filepath.Dir(path), "."+filepath.Base(path))
+	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640) //nolint:gosec // in the repository
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if err := errors.Join(err, file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		return err
+	}
+	return storage.SyncFolder(filepath.Dir(path))
 }
 
 // jobNames returns the names of the jobs in a folder, the oldest first.
@@ -201,40 +210,47 @@ func pruneJobs(folder string) error {
 }
 
 // Jobs returns the last jobs of a stanza, the newest first. It takes no lock of
-// the stanza.
+// the stanza. If the records of some are damaged, it returns the others with a
+// DamagedError.
 func (r *Repo) Jobs(stanza string) ([]Job, error) {
 	folder := r.jobFolder(stanza)
-	jobs, err := readJobs(folder)
-	if err != nil || !slices.ContainsFunc(jobs, isRunning) {
+	jobs, newest, err := readJobs(folder)
+	if (err != nil && DamagedIn(err) == nil) || !slices.ContainsFunc(jobs, isRunning) {
 		return jobs, err
 	}
-	held, err := lock.Held(filepath.Join(folder, runningLock))
-	if err != nil {
-		return nil, err
+	held, lockErr := lock.Held(filepath.Join(folder, runningLock))
+	if lockErr != nil {
+		return nil, lockErr
 	}
 	if !held {
 		// It may have ended after readJobs: then its record now says how.
-		if jobs, err = readJobs(folder); err != nil {
+		if jobs, newest, err = readJobs(folder); err != nil && DamagedIn(err) == nil {
 			return nil, err
 		}
 	}
 	for i := range jobs {
-		// Only the newest can be running.
-		if isRunning(jobs[i]) && (i > 0 || !held) {
+		// Only the newest can be running, even if its record is damaged.
+		if isRunning(jobs[i]) && (jobs[i].name != newest || !held) {
 			jobs[i].State = Interrupted
 		}
 	}
-	return jobs, nil
+	return jobs, err
 }
 
 func isRunning(j Job) bool { return j.State == Running }
 
-func readJobs(folder string) ([]Job, error) {
+// readJobs returns the jobs in a folder, the newest first, and the name of the
+// newest record, damaged or not. If some are damaged, it returns the others
+// with a DamagedError.
+func readJobs(folder string) (jobs []Job, newest string, err error) {
 	names, err := jobNames(folder)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	var jobs []Job
+	if len(names) > 0 {
+		newest = names[len(names)-1]
+	}
+	var damaged []Damaged
 	for _, name := range names {
 		path := filepath.Join(folder, name+jobExtension)
 		data, err := os.ReadFile(path) //nolint:gosec // in the repository
@@ -242,16 +258,17 @@ func readJobs(folder string) ([]Job, error) {
 			continue // a job that started since then forgot it
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read a job: %w", err)
+			return nil, "", fmt.Errorf("read a job: %w", err)
 		}
 		j := Job{name: name}
 		if err := json.Unmarshal(data, &j); err != nil {
-			return nil, fmt.Errorf("read %s: %w", path, err)
+			damaged = append(damaged, Damaged{Path: path, Err: err})
+			continue
 		}
 		jobs = append(jobs, j)
 	}
 	slices.SortFunc(jobs, func(a, b Job) int { return cmp.Compare(b.name, a.name) })
-	return jobs, nil
+	return jobs, newest, damagedError(damaged)
 }
 
 // Same tells whether two values, of different calls of Jobs, are of one job.
