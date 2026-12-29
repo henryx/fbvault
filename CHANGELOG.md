@@ -9,8 +9,9 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- The settings of agents, which will back up Firebird servers on other machines: `stanza-key`, `allow-restore`, `agent-*` and
-  `tls-agent-*`, with the command `agent`. FBVault only checks them for now: agents are not available yet.
+- The command `agent` runs on the machine of a Firebird server, for the machine of the repository to back it up without a shared
+  folder. They authenticate each other with TLS certificates and a `stanza-key`; the other settings are `agent-*`, `tls-agent-*`
+  and `allow-restore`. It is not complete yet: the two only connect, and the commands that would use an agent then fail.
 
 ### Changed
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/alecthomas/kong"
 
+	"fbvault/internal/agent"
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
 	"fbvault/internal/job"
@@ -23,7 +24,7 @@ var (
 	errTypeOfMode     = errors.New("--type is only for the mode physical")
 	errSetWithoutDB   = errors.New("--set needs --db")
 	errTimeout        = errors.New("wrong --timeout")
-	errNoAgent        = errors.New("agents are not available yet")
+	errNoAgent        = errors.New("the agent answers, but using one is not available yet")
 )
 
 // buildVersion is the version of the binary, as a type that kong can pass to
@@ -48,7 +49,7 @@ type cli struct {
 	Expire       expireCmd       `cmd:"" help:"Delete the backups that the retention setting doesn't keep."`
 	StanzaCreate stanzaCreateCmd `cmd:"" help:"Create the stanza of a Firebird server in the repository."`
 	StanzaUnlock stanzaUnlockCmd `cmd:"" help:"Free a stanza that a stuck command keeps locked."`
-	Agent        agentCmd        `cmd:"" help:"Let the machine of the repository back up the Firebird server of this one (not available yet)."`
+	Agent        agentCmd        `cmd:"" help:"Let the machine of the repository back up the Firebird server of this one (backups are not available yet)."`
 	Version      versionCmd      `cmd:"" help:"Print the FBVault version."`
 	Help         helpCmd         `cmd:"" help:"Print the commands, or the flags of one command."`
 }
@@ -93,7 +94,7 @@ func (b *backupCmd) Run(ctx context.Context, parsed *kong.Context, logger *slog.
 		}
 		backupType = repo.Full
 	}
-	fb, err := newFirebird(logger, cfg)
+	fb, err := newFirebird(ctx, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -112,7 +113,7 @@ func (r *restoreCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.C
 	if r.ListFiles {
 		return job.ListFiles(cfg, stdout, r.DB, r.Set)
 	}
-	fb, err := newFirebird(logger, cfg)
+	fb, err := newFirebird(ctx, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -140,7 +141,7 @@ type infoCmd struct {
 
 // Run is called by kong.
 func (i *infoCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
-	fb, err := newFirebird(logger, cfg)
+	fb, err := newFirebird(ctx, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -233,7 +234,7 @@ type stanzaCreateCmd struct{}
 
 // Run is called by kong.
 func (*stanzaCreateCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
-	fb, err := newFirebird(logger, cfg)
+	fb, err := newFirebird(ctx, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -260,7 +261,7 @@ func (s *stanzaUnlockCmd) Run(ctx context.Context, logger *slog.Logger, cfg *con
 			return fmt.Errorf("%w: it must not be negative", errTimeout)
 		}
 	}
-	fb, err := newFirebird(logger, cfg)
+	fb, err := newFirebird(ctx, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -268,9 +269,17 @@ func (s *stanzaUnlockCmd) Run(ctx context.Context, logger *slog.Logger, cfg *con
 }
 
 // newFirebird returns the Firebird side of a stanza.
-func newFirebird(logger *slog.Logger, cfg *config.Config) (*local.Firebird, error) {
+func newFirebird(ctx context.Context, logger *slog.Logger, cfg *config.Config) (*local.Firebird, error) {
 	if cfg.Agent != nil {
-		return nil, fmt.Errorf("use the agent of the stanza %s: %w", cfg.Stanza, errNoAgent)
+		client, err := agent.NewClient(cfg)
+		if err != nil {
+			return nil, err
+		}
+		defer client.Close()
+		if err := client.Check(ctx); err != nil {
+			return nil, err
+		}
+		return nil, errNoAgent
 	}
 	return local.New(logger, cfg, firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword))), nil
 }
@@ -286,7 +295,9 @@ type agentCmd struct {
 }
 
 // Run is called by kong.
-func (*agentCmd) Run() error { return errNoAgent }
+func (*agentCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.AgentConfig) error {
+	return agent.NewServer(logger, cfg).Run(ctx)
+}
 
 type versionCmd struct{}
 

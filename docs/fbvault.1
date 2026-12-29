@@ -153,7 +153,9 @@ how long to wait before killing the command, such as 45s or 10m.
 The default is 30s.
 .SS agent
 Let the machine of the repository back up the Firebird server of this one.
-It is not available yet: it checks its settings, then fails.
+It runs until Ctrl\-C or
+.BR SIGTERM .
+It is not complete yet: the machine of the repository can connect to it, but not make backups.
 It serves the stanzas of the configuration file that have a
 .BR stanza\-key ,
 and takes their settings only from there.
@@ -273,7 +275,7 @@ Give it as
 \fB\-H, \-\-agent\-address\fR \fIADDRESS\fR
 The agent on the machine of the Firebird server.
 By default there is none, and FBVault uses the server itself.
-Agents are not available yet.
+Backups through an agent are not available yet.
 .TP
 \fB\-O, \-\-agent\-port\fR \fIPORT\fR
 The port of the agent.

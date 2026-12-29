@@ -20,6 +20,7 @@ flowchart TD
         config["internal/config/<br>settings from flags, variables and file"]
         job["internal/job/<br>what the commands do on a stanza"]
         local["internal/local/<br>the Firebird side on this host: server, spool folder, database files"]
+        agent["internal/agent/<br>connection between the repository and an agent, both sides"]
         firebird["internal/firebird/<br>Services API and SQL of the server"]
         repo["internal/repo/<br>layout of the repository"]
         storage["internal/storage/<br>compressed files with checksums"]
@@ -36,6 +37,7 @@ flowchart TD
     api --> config
     api --> job
     api --> local
+    api --> agent
     api --> firebird
     api --> repo
     job --> config
@@ -45,6 +47,7 @@ flowchart TD
     job --> storage
     job -.-> local
     local --> config
+    agent --> config
     local --> firebird
     repo --> storage
     repo --> lock

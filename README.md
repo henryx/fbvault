@@ -119,7 +119,7 @@ fbvault [global flags] <command> [flags]
 | `expire` | deletes the backups that the retention setting doesn't keep | [Expire](#expire) |
 | `stanza-create` | creates the stanza of a Firebird server in the repository | [Create](#create) |
 | `stanza-unlock` | frees a stanza that a stuck command keeps locked | [Unlock](#unlock) |
-| `agent` | lets the machine of the repository back up the Firebird server of this one; not available yet | [Agents](#agents) |
+| `agent` | lets the machine of the repository back up the Firebird server of this one; not complete yet | [Agents](#agents) |
 | `version` | prints the FBVault version | |
 | `help [command]` | prints the commands, or the flags of one command | |
 
@@ -231,7 +231,7 @@ The spool folder needs room for the largest database, uncompressed, and for a re
 
 ### Agents
 
-**Not available yet:** FBVault reads and checks these settings, but `agent`, and the commands that would use an agent, then fail with exit code `1`.
+**Not complete yet:** the two machines connect and authenticate each other, but the commands that would use an agent then fail with exit code `1`.
 
 An agent lets FBVault back up a Firebird server on another machine without a shared folder. `fbvault agent` runs on the machine of the Firebird server; all the other commands run on the machine of the repository, and contact it. The two authenticate each other with TLS certificates, and each stanza has a key, the same on both. Make one with `openssl rand -hex 32`.
 
@@ -289,6 +289,35 @@ Each setting of a stanza with an agent belongs on one of the two machines, and i
 - on the machine of the repository: all the others, such as `mode`, `compress-type`, `lock-path` and those of the repository
 
 The commands other than `agent` refuse a stanza that has a `stanza-key` but no `agent-address`, so nobody makes a backup outside the repository by mistake on the machine of the Firebird server.
+
+Start the agent on the machine of the Firebird server:
+
+```text
+$ fbvault agent
+time=2026-12-29T23:13:14.550+01:00 level=INFO msg="agent started" address=0.0.0.0:8050 stanzas=[sales]
+```
+
+It runs until Ctrl-C or `SIGTERM`, and then ends with exit code `0`. It reads the configuration file and the certificates when it starts: restart it after changing them. It logs a warning for each client that it refuses. The client gets the same error whether the stanza doesn't exist, has no `stanza-key` or has another one; only the log of the agent tells more.
+
+Both machines must have the same version of the protocol between them, which the same version of FBVault always has; otherwise the command fails and says so.
+
+#### Certificates
+
+Each machine has a certificate and its key, and the CA that signs the certificate of the other. A public CA is not suitable for the machine of the repository, since the agent accepts every certificate that the CA signs: use one of your own. The certificate of the agent must have its `agent-address` as a name (`subjectAltName`), and be for servers; that of the machine of the repository must be for clients (`extendedKeyUsage`).
+
+With OpenSSL 3 or later, these commands make a CA and the two certificates, good for both uses:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 \
+  -subj "/CN=FBVault CA" -keyout ca.key -out ca.crt
+for name in sales.example.com repository.example.com; do
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 825 -subj "/CN=$name" \
+    -addext "subjectAltName=DNS:$name" -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "extendedKeyUsage=serverAuth,clientAuth" -CA ca.crt -CAkey ca.key -keyout "$name.key" -out "$name.crt"
+done
+```
+
+If `agent-address` is an IP address, write `IP:` instead of `DNS:`. Copy to each machine `ca.crt` and its own two files, readable only by the user that runs FBVault, and keep `ca.key` elsewhere: whoever has it can make certificates that both machines trust.
 
 ## Commands
 

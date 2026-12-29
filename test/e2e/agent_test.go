@@ -115,21 +115,6 @@ func TestStanzaKeyIsHidden(t *testing.T) {
 	assert.NotContains(t, r.stderr, password)
 }
 
-// Until there is one.
-func TestAgentNotAvailable(t *testing.T) {
-	config := writeConfig(t, repositoryConfig)
-	for _, command := range [][]string{
-		{"backup", "--db", "Sales"}, {"restore", "--db", "Sales"}, {"info", "Sales"}, {"stanza-create"}, {"stanza-unlock"},
-	} {
-		r := fbvault(t, append([]string{"-C", config, "-N", "sales", "-R", t.TempDir()}, command...)...)
-		assert.Equal(t, 1, r.code, command)
-		assert.Contains(t, r.stderr, notYet, command)
-	}
-	r := fbvault(t, "-C", writeConfig(t, agentConfig), "agent")
-	assert.Equal(t, 1, r.code)
-	assert.Contains(t, r.stderr, notYet)
-}
-
 // The commands that use only the repository need no other setting.
 func TestRequiredSettings(t *testing.T) {
 	onlyStanza := [][]string{
