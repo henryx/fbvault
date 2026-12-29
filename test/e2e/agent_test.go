@@ -49,7 +49,8 @@ allow-restore = true
 sql-dsn = "backup@localhost"
 mode = "logical"
 `
-	notYet = "not available yet"
+	// Without allow-restore.
+	noRestores = "allow-restore = true"
 )
 
 type agentSetting struct{ name, short, flag, env, file string }

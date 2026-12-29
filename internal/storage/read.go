@@ -51,6 +51,48 @@ func Read(ctx context.Context, folder string, stored File, dst io.Writer) (err e
 	return nil
 }
 
+// Decompress writes src to dst, uncompressed. src must be compressed with
+// compressType. What it wrote is good only if it returns no error.
+func Decompress(ctx context.Context, dst io.Writer, compressType string, src Compressed) error {
+	sum, count := sha256.New(), &counter{}
+	all := io.TeeReader(contextReader{ctx, src}, io.MultiWriter(sum, count))
+	to := &recorder{w: dst}
+	size, copyErr := decompress(to, all, compressType)
+	if to.err != nil {
+		return to.err // the rest of src doesn't matter
+	}
+	// As in Read: the other side may know more than the decompressor.
+	if _, err := io.Copy(io.Discard, all); err != nil {
+		return fmt.Errorf("receive the data: %w", err)
+	}
+	sent, err := src.Digest()
+	switch {
+	case err != nil:
+		return err
+	case sent.StoredSize != count.n, sent.SHA256 != hex.EncodeToString(sum.Sum(nil)):
+		return ErrTransfer
+	case copyErr != nil:
+		return copyErr
+	case sent.Size != size:
+		return ErrTransfer
+	}
+	return nil
+}
+
+// recorder keeps the error of a writer.
+type recorder struct {
+	w   io.Writer
+	err error
+}
+
+func (r *recorder) Write(p []byte) (int, error) {
+	n, err := r.w.Write(p)
+	if err != nil {
+		r.err = err
+	}
+	return n, err //nolint:wrapcheck // Decompress returns it
+}
+
 // decompress returns when nothing reads src any more.
 func decompress(dst io.Writer, src io.Reader, compressType string) (int64, error) {
 	switch compressType {

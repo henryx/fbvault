@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -51,23 +52,55 @@ type Compressed interface {
 // sent.
 var ErrTransfer = errors.New("the data is not as it was sent")
 
+// Compressor compresses what is written to it.
+type Compressor struct {
+	compressor io.WriteCloser
+	sum        hash.Hash
+	size       int64
+	stored     counter
+}
+
+// NewCompressor returns a Compressor that writes to dst. The caller must close
+// it, also after an error.
+func NewCompressor(dst io.Writer, compressType string) (*Compressor, error) {
+	c := &Compressor{sum: sha256.New()}
+	compressor, err := newCompressor(compressType, io.MultiWriter(dst, c.sum, &c.stored))
+	if err != nil {
+		return nil, err
+	}
+	c.compressor = compressor
+	return c, nil
+}
+
+// Write compresses data. It hides the ReadFrom of zstd: after an error of its
+// source, zstd would not wait in Close for the goroutines that still write.
+func (c *Compressor) Write(p []byte) (int, error) {
+	n, err := c.compressor.Write(p)
+	c.size += int64(n)
+	return n, err //nolint:wrapcheck // the callers do it
+}
+
+// Close writes the end of the data. After it, nothing uses dst any more.
+func (c *Compressor) Close() (Digest, error) {
+	if err := c.compressor.Close(); err != nil {
+		return Digest{}, fmt.Errorf("compress: %w", err)
+	}
+	return Digest{Size: c.size, StoredSize: c.stored.n, SHA256: hex.EncodeToString(c.sum.Sum(nil))}, nil
+}
+
 // Compress writes src to dst, compressed. When it returns, also with an error,
 // it doesn't use dst any more.
 func Compress(ctx context.Context, dst io.Writer, compressType string, src io.Reader) (Digest, error) {
-	sum := sha256.New()
-	count := &counter{}
-	compressor, err := newCompressor(compressType, io.MultiWriter(dst, sum, count))
+	compressor, err := NewCompressor(dst, compressType)
 	if err != nil {
 		return Digest{}, err
 	}
-	// Without its ReadFrom: after an error of src, zstd would not wait in Close
-	// for the goroutines that still write to dst.
-	size, err := io.Copy(struct{ io.Writer }{compressor}, contextReader{ctx, src})
-	// Close it after an error too: it ends the goroutines of zstd.
-	if err := errors.Join(err, compressor.Close()); err != nil {
+	_, err = io.Copy(compressor, contextReader{ctx, src})
+	digest, closeErr := compressor.Close()
+	if err != nil {
 		return Digest{}, err
 	}
-	return Digest{Size: size, StoredSize: count.n, SHA256: hex.EncodeToString(sum.Sum(nil))}, nil
+	return digest, closeErr
 }
 
 // receive writes src to dst as it is, and checks it.

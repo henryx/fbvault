@@ -50,10 +50,30 @@ const (
 	// ends before, the agent unlocks it.
 	lockPath = "/database/lock"
 
+	// The requests of a restore, which the agent refuses without allow-restore.
+	allowedPath = "/restore/allowed" // nothing
+	// The body is a backup, as data with a digest in the trailer. The answer is
+	// its name, a string, and ends when the client discards the backup. If the
+	// request ends before, the agent deletes it.
+	receivePath        = "/restore/receive"
+	receivedHeaderPath = "/restore/header"  // the firebird.BackupHeader of a received backup
+	restorePath        = "/restore"         // nothing; the body is a restoreRequest
+	discardPath        = "/restore/discard" // nothing
+
+	nameParameter     = "name"
+	logicalParameter  = "logical"
 	databaseParameter = "database"
 	levelParameter    = "level"
 	compressParameter = "compress"
 )
+
+// restoreRequest asks to restore a database from backups that the agent has
+// received, the full one first.
+type restoreRequest struct {
+	Database string   `json:"database"`
+	Names    []string `json:"names"`
+	Logical  bool     `json:"logical"` // it has only one name then
+}
 
 // Data is the body of an answer, compressed. The answer has the
 // firebird.BackupHeader in a header, unless the backup is logical, and one of

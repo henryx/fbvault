@@ -155,9 +155,6 @@ The default is 30s.
 Let the machine of the repository back up the Firebird server of this one.
 It runs until Ctrl\-C or
 .BR SIGTERM .
-It is not complete yet:
-.B restore
-doesn't work through it.
 It serves the stanzas of the configuration file that have a
 .BR stanza\-key ,
 and takes their settings only from there.
@@ -277,7 +274,9 @@ Give it as
 \fB\-H, \-\-agent\-address\fR \fIADDRESS\fR
 The agent on the machine of the Firebird server.
 By default there is none, and FBVault uses the server itself.
-Restores through an agent are not available yet.
+It accepts restores only if its configuration file has
+.B allow\-restore = true
+for the stanza.
 .TP
 \fB\-O, \-\-agent\-port\fR \fIPORT\fR
 The port of the agent.

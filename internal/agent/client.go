@@ -39,8 +39,9 @@ type Client struct {
 	// How the agent compresses the data that it sends.
 	compressType string
 
-	mu    sync.Mutex        // protects locks
-	locks map[string]func() // by database: ends the request that keeps it locked
+	mu   sync.Mutex     // protects the fields below
+	held map[any]func() // ends the request that keeps a database locked, or a backup on the agent
+	lost bool           // the agent didn't answer a request to discard a backup
 }
 
 // NewClient returns a client of the agent of the stanza of cfg, which must have
@@ -75,7 +76,7 @@ func NewClient(cfg *config.Config) (*Client, error) {
 		key:     cfg.StanzaKey,
 
 		compressType: cfg.CompressType,
-		locks:        make(map[string]func()),
+		held:         make(map[any]func()),
 	}, nil
 }
 
@@ -186,41 +187,66 @@ func (c *Client) OpenDatabase(ctx context.Context, database firebird.Database) (
 // LockDatabase locks a database until UnlockDatabase. If this process ends, or
 // the agent can't reach it any more, the agent unlocks the database.
 func (c *Client) LockDatabase(ctx context.Context, database string) error {
-	// The request must outlive this call, but not its context while it waits.
-	lockCtx, end := context.WithCancel(context.WithoutCancel(ctx))
-	stop := context.AfterFunc(ctx, end)
-	response, err := c.do(lockCtx, http.MethodPost, onDatabase(lockPath, database), nil) //nolint:bodyclose // UnlockDatabase closes it
-	stop()
-	if err != nil {
-		end()
-		return err
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.locks[database] = func() {
-		end()
-		_ = response.Body.Close() // it has no data
-	}
-	return nil
+	return c.hold(ctx, lockKey{c.stanza, database}, onDatabase(lockPath, database), nil, nil)
 }
 
 // UnlockDatabase unlocks a database, also one that a killed command left
 // locked. If it fails, the agent tries again.
 func (c *Client) UnlockDatabase(ctx context.Context, database string) error {
 	err := c.post(ctx, onDatabase(unlockPath, database))
+	c.release(lockKey{c.stanza, database})
+	return err
+}
+
+// hold sends a request that stays open after its answer until release, or the
+// end of this process. ctx is only for the wait of the answer.
+func (c *Client) hold(ctx context.Context, key any, path string, body io.Reader, answer any) error {
+	heldCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, cancel)
+	response, err := c.do(heldCtx, http.MethodPost, path, body)
+	if err != nil {
+		stop()
+		cancel()
+		return err
+	}
+	end := func() {
+		cancel()
+		_ = response.Body.Close() // the answer has been read
+	}
+	if answer != nil {
+		err = json.NewDecoder(io.LimitReader(response.Body, maxFailure)).Decode(answer)
+	}
+	if !stop() && err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		end()
+		return c.wrap(fmt.Errorf("read its answer: %w", err))
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if end, ok := c.locks[database]; ok {
+	c.held[key] = end
+	return nil
+}
+
+// release ends the request that hold keeps open for a key, if there is one.
+func (c *Client) release(key any) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if end, ok := c.held[key]; ok {
 		end()
-		delete(c.locks, database)
+		delete(c.held, key)
 	}
-	return err
 }
 
 // call sends a request and reads its answer. It waits as long as the agent is
 // there: the server may rightly take long.
-func (c *Client) call(ctx context.Context, method, path string, answer any) (err error) {
-	response, err := c.do(ctx, method, path, nil)
+func (c *Client) call(ctx context.Context, method, path string, answer any) error {
+	return c.callWith(ctx, method, path, nil, answer)
+}
+
+func (c *Client) callWith(ctx context.Context, method, path string, body io.Reader, answer any) (err error) {
+	response, err := c.do(ctx, method, path, body)
 	if err != nil {
 		return err
 	}
@@ -257,6 +283,9 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*
 	request.Header.Set(protocolHeader, protocol)
 	request.Header.Set(stanzaHeader, c.stanza)
 	request.Header.Set(keyHeader, keyScheme+base64.StdEncoding.EncodeToString([]byte(c.key)))
+	if u, ok := body.(*upload); ok {
+		request.Trailer = u.trailer
+	}
 	response, err := c.http.Do(request) //nolint:gosec // the address is a setting
 	if err != nil {
 		return nil, c.wrap(err)

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -47,6 +48,11 @@ type Firebird interface {
 	OpenDatabase(ctx context.Context, database firebird.Database) (firebird.File, error)
 	LockDatabase(ctx context.Context, database string) error
 	UnlockDatabase(ctx context.Context, database string) error
+	Receive(ctx context.Context, logical bool, write func(io.Writer) error) (name string, err error)
+	Header(ctx context.Context, name string) (firebird.BackupHeader, error)
+	Restore(ctx context.Context, database string, names ...string) error
+	Import(ctx context.Context, database, name string) error
+	Discard(ctx context.Context, name string) error
 }
 
 // Server is an agent. It is safe for concurrent use.
@@ -55,6 +61,7 @@ type Server struct {
 	cfg     *config.AgentConfig
 	stanzas map[string]Firebird // by name, those of cfg
 	locks   locks
+	backups received
 
 	mu       sync.Mutex     // protects stopping, and running.Add
 	stopping bool           // it accepts no other request
@@ -190,6 +197,11 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET "+dataPath, s.data)
 	mux.HandleFunc("POST "+lockPath, s.lock)
 	mux.Handle("POST "+unlockPath, s.answer(s.unlock))
+	mux.Handle("GET "+allowedPath, s.ifAllowed(s.answer(func(Firebird, *http.Request) (any, error) { return nil, nil })))
+	mux.Handle("POST "+receivePath, s.ifAllowed(http.HandlerFunc(s.receive)))
+	mux.Handle("GET "+receivedHeaderPath, s.ifAllowed(s.answer(s.receivedHeader)))
+	mux.Handle("POST "+restorePath, s.ifAllowed(s.answer(s.restore)))
+	mux.Handle("POST "+discardPath, s.ifAllowed(s.answer(s.discard)))
 	return s.authenticate(mux)
 }
 

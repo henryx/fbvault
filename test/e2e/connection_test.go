@@ -191,9 +191,9 @@ func TestAgentConnection(t *testing.T) {
 	} {
 		r := fbvault(t, append(clientArgs(t, a.port, ca.file, clientCert, clientKey), command...)...)
 		assert.Equal(t, 1, r.code, command)
-		assert.Contains(t, r.stderr, notYet, command)
+		assert.Contains(t, r.stderr, noRestores, command)
 	}
-	assert.NotContains(t, a.log.String(), "level=WARN")
+	assert.NotContains(t, a.log.String(), "/spool/clean")
 
 	// The three have the same error.
 	const refused = "it doesn't serve this stanza, or the stanza-key is wrong"
@@ -205,7 +205,7 @@ func TestAgentConnection(t *testing.T) {
 		r := fbvault(t, append(clientArgs(t, a.port, ca.file, clientCert, clientKey, flags...), "restore", "--db", "Sales")...)
 		assert.Equal(t, 1, r.code, name)
 		assert.Contains(t, r.stderr, refused, name)
-		assert.NotContains(t, r.stderr, notYet, name)
+		assert.NotContains(t, r.stderr, noRestores, name)
 	}
 	assert.Contains(t, a.log.String(), "level=WARN")
 	assert.Contains(t, a.log.String(), "nosuch")
@@ -228,7 +228,7 @@ func TestAgentCertificates(t *testing.T) {
 		t.Helper()
 		r := fbvault(t, append(args, "restore", "--db", "Sales")...)
 		assert.Equal(t, 1, r.code)
-		assert.NotContains(t, r.stderr, notYet)
+		assert.NotContains(t, r.stderr, noRestores)
 		return r
 	}
 	t.Run("client of another CA", func(t *testing.T) {
@@ -348,7 +348,7 @@ func TestAgentSilentClients(t *testing.T) {
 			_, err := io.Copy(io.Discard, conn)
 			require.NotErrorIs(t, err, os.ErrDeadlineExceeded, "it keeps the connection")
 			r := fbvault(t, append(clientArgs(t, a.port, ca.file, clientCert, clientKey), "restore", "--db", "Sales")...)
-			assert.Contains(t, r.stderr, notYet, "it still works")
+			assert.Contains(t, r.stderr, noRestores, "it still works")
 		})
 	}
 }

@@ -108,7 +108,9 @@ func (l *lockable) isLocked() bool {
 // connected returns a client connected to an agent with HTTP/2.
 func connected(t *testing.T, fb Firebird) (*Client, *httptest.Server) {
 	t.Helper()
-	server := NewServer(slog.New(slog.DiscardHandler), &config.AgentConfig{Stanzas: map[string]*config.Config{"sales": {StanzaKey: key}}},
+	server := NewServer(slog.New(slog.DiscardHandler), &config.AgentConfig{Stanzas: map[string]*config.Config{
+		"sales": {StanzaKey: key, AllowRestore: true}, "locked": {StanzaKey: key},
+	}},
 		func(*config.Config) Firebird { return fb })
 	listening := httptest.NewUnstartedServer(server.handler())
 	listening.EnableHTTP2 = true
@@ -116,7 +118,7 @@ func connected(t *testing.T, fb Firebird) (*Client, *httptest.Server) {
 	t.Cleanup(listening.Close)
 	return &Client{
 		http: listening.Client(), address: listening.Listener.Addr().String(), stanza: "sales", key: key,
-		compressType: storage.Zstd, locks: make(map[string]func()),
+		compressType: storage.Zstd, held: make(map[any]func()),
 	}, listening
 }
 
@@ -201,7 +203,7 @@ func TestLocks(t *testing.T) {
 
 	// The client goes away.
 	require.NoError(t, client.LockDatabase(t.Context(), database))
-	client.locks[database]()
+	client.release(lockKey{"sales", database})
 	require.Eventually(t, func() bool { return !fb.isLocked() }, 10*time.Second, time.Millisecond)
 
 	// One that a killed agent left.

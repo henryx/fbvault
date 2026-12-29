@@ -119,7 +119,7 @@ fbvault [global flags] <command> [flags]
 | `expire` | deletes the backups that the retention setting doesn't keep | [Expire](#expire) |
 | `stanza-create` | creates the stanza of a Firebird server in the repository | [Create](#create) |
 | `stanza-unlock` | frees a stanza that a stuck command keeps locked | [Unlock](#unlock) |
-| `agent` | lets the machine of the repository back up the Firebird server of this one; not complete yet | [Agents](#agents) |
+| `agent` | lets the machine of the repository back up the Firebird server of this one, and restore it | [Agents](#agents) |
 | `version` | prints the FBVault version | |
 | `help [command]` | prints the commands, or the flags of one command | |
 
@@ -231,8 +231,6 @@ The spool folder needs room for the largest database, uncompressed, and for a re
 
 ### Agents
 
-**Not complete yet:** every command works through an agent but `restore`, which fails with exit code `1`. To restore such a backup, run FBVault where it reaches the Firebird server and its spool folder, with a copy of the repository.
-
 An agent lets FBVault back up a Firebird server on another machine without a shared folder. `fbvault agent` runs on the machine of the Firebird server; all the other commands run on the machine of the repository, and contact it. The two authenticate each other with TLS certificates, and each stanza has a key, the same on both. Make one with `openssl rand -hex 32`.
 
 On the machine of the Firebird server:
@@ -288,6 +286,8 @@ Each setting of a stanza with an agent belongs on one of the two machines, and i
 - on the machine of the Firebird server, in the stanzas that the agent serves: `sql-dsn`, `sql-password`, `spool-path`, `spool-local-path`, `data-path`, `data-local-path` and `allow-restore`
 - on the machine of the repository: all the others, such as `mode`, `compress-type`, `lock-path` and those of the repository
 
+Without `allow-restore`, the machine of the repository can only make backups and read: the agent refuses a restore before anything is sent. With it, that machine can create databases wherever the Firebird server can write, though never over an existing one, so enable it only where you want this, or only when you need a restore. The agent logs each restore.
+
 The commands other than `agent` refuse a stanza that has a `stanza-key` but no `agent-address`, so nobody makes a backup outside the repository by mistake on the machine of the Firebird server.
 
 Start the agent on the machine of the Firebird server:
@@ -299,7 +299,7 @@ time=2026-12-29T23:13:14.550+01:00 level=INFO msg="agent started" address=0.0.0.
 
 It runs until Ctrl-C or `SIGTERM`, and then ends with exit code `0`. It reads the configuration file and the certificates when it starts: restart it after changing them. It logs a warning for each client that it refuses. The client gets the same error whether the stanza doesn't exist, has no `stanza-key` or has another one; only the log of the agent tells more. It also logs the requests that fail.
 
-A command waits for the server as long as it does without an agent, but fails if the agent itself doesn't answer for 30 seconds. If the command is interrupted, or its machine disappears, the agent stops what it was doing for it: it deletes the files of a backup from its spool folder, and unlocks the database of an archive one. When the agent itself is told to stop, it does this first, so give it time to end. If it is killed, the next `backup` of the database does it, as for a [command that is killed](#archive-backups).
+A command waits for the server as long as it does without an agent, but fails if the agent itself doesn't answer for 30 seconds. If the command is interrupted, or its machine disappears, the agent stops what it was doing for it: it deletes the files of a backup or a restore from its spool folder, and unlocks the database of an archive one. When the agent itself is told to stop, it does this first, so give it time to end. If it is killed, the next `backup` or `restore` deletes the files, and the next `backup` of the database unlocks it, as for a [command that is killed](#archive-backups).
 
 Both machines must have the same version of the protocol between them, which the same version of FBVault always has; otherwise the command fails and says so.
 
@@ -432,6 +432,10 @@ FBVault finds the backups the chosen one needs, back to the full one, checks the
 A restore never overwrites a database: if the target exists, the command fails. If the server fails during a restore, for example because its disk is full, it can leave an incomplete database at the target: delete it before trying again. To replace a database, restore it to a new path, check it, then point its alias in `databases.conf` to the new file.
 
 Once a restored database has taken the place of the original, make a new full backup of it. Firebird records a backup in the history of the database only when it is complete, so the restored copy doesn't know the backup it comes from. If that was a full one, the next `diff` is based on an older full backup, which may expire sooner, or fails if there is none; `incr` fails after any restore.
+
+#### Restores through an agent
+
+If the stanza has an [agent](#agents), its file must have `allow-restore = true` for it; otherwise `restore` fails and sends nothing. Each backup of the chain is checked while it is read from the repository, sent compressed as `compress-type` says, however it is stored, and checked again by the agent, which writes it to the spool folder of its machine. The server starts only when the whole chain has arrived. `--target` is a path on the machine of the Firebird server. A backup made through an agent can be restored without one, and the reverse.
 
 ### Security database
 

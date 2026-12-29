@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -53,5 +55,30 @@ func TestRead(t *testing.T) {
 			require.NoError(t, os.Remove(path))
 			require.ErrorIs(t, Read(t.Context(), folder, stored, &got), os.ErrNotExist)
 		})
+	}
+}
+
+func TestDecompress(t *testing.T) {
+	data := strings.Repeat("firebird ", 100000)
+	for _, compressType := range []string{Zstd, Gzip, None} {
+		var compressed, back bytes.Buffer
+		digest, err := Compress(t.Context(), &compressed, compressType, strings.NewReader(data))
+		require.NoError(t, err)
+		do := func(content []byte, digest Digest, err error) error {
+			back.Reset()
+			return Decompress(t.Context(), &back, compressType, sent{bytes.NewReader(content), digest, err})
+		}
+		require.NoError(t, do(compressed.Bytes(), digest, nil))
+		assert.Equal(t, data, back.String())
+
+		changed := bytes.Clone(compressed.Bytes())
+		changed[len(changed)/2] ^= 1
+		require.ErrorIs(t, do(changed, digest, nil), ErrTransfer)
+		require.ErrorIs(t, do(changed[:len(changed)-1], digest, nil), ErrTransfer)
+		require.ErrorIs(t, do(compressed.Bytes(), digest, io.ErrClosedPipe), io.ErrClosedPipe)
+		wrongSize := digest
+		wrongSize.Size++
+		require.ErrorIs(t, do(compressed.Bytes(), wrongSize, nil), ErrTransfer)
+		require.ErrorContains(t, Decompress(t.Context(), brokenWriter{}, compressType, sent{bytes.NewReader(compressed.Bytes()), digest, nil}), "disk full")
 	}
 }
