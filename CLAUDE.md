@@ -48,7 +48,7 @@ flowchart TD
 
 - Each box is a folder (or, at the root, files); nesting shows where it lives (`internal/api/`, `test/e2e/`). An arrow points from the importing package to the imported one; dotted arrows are for tests only.
 - Lower packages never import higher ones, and no package imports one that the diagram doesn't connect it to: add the arrow here first, in the same commit as the import. A new folder gets its box in the same commit too.
-- `dbpath`, `dbname` and `lock` are leaves that any package may import. The main module never imports anything under `test/`: `go mod vendor`, and so the packages, would bundle testcontainers.
+- `lock` is a leaf that any package may import. The main module never imports anything under `test/`: `go mod vendor`, and so the packages, would bundle testcontainers.
 
 ## Scaffolding the project
 
@@ -78,7 +78,7 @@ make build           # build the binary
 make docker-build IMG=<registry>/fbvault:<tag>
 make test-rpm test-deb # build the packages and test their installation in containers
 make rpm deb         # build the RPM and deb packages of HEAD in containers (packaging/build.sh; PKG_REF for another commit)
-make dist            # pack bin/FBVault for a release into dist/, with the packages of its version if built, and SHA256SUMS
+make dist            # pack bin/fbvault for a release into dist/, with the packages of its version if built, and SHA256SUMS
 make release-notes VERSION=X.Y.Z # print the CHANGELOG section of a version
 ```
 
@@ -195,4 +195,4 @@ with `gh`). The repository is public, so never put secrets or personal data in a
    - comment at each milestone: failing tests written, implementation done, commits pushed (with their hashes), and any decision or change of scope;
    - tick the acceptance checklist items as they are done (`gh issue edit <N> --body-file <file>`);
    - comment when it is blocked by another activity or waiting on someone (label `question` for the latter), and when work resumes.
-5. **Close** it when every acceptance item is done and the commits are pushed: `gh issue close <N> --comment "<summary>"`, and remove its item from `TODO.md`. Reference it in each commit message as `Refs #N`, not `Fixes #N`, which would close it at the push.
+5. **Close** it when every acceptance item is done and the commits are pushed: `gh issue close <N> --comment "<summary>"`. Reference it in each commit message as `Refs #N`, not `Fixes #N`, which would close it at the push.
