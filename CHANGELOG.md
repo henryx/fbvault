@@ -7,6 +7,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-29
+
 ### Changed
 
 - While a database has a damaged backup, `restore` needs `--set`, `delete` deletes only the damaged one, and `expire` deletes
