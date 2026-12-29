@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 
 	"github.com/nakagami/firebirdsql"
 )
@@ -59,15 +60,31 @@ func Refused(err error) bool {
 	return errors.As(err, &fbErr)
 }
 
-// withDatabase calls do with a connection to a database.
+// withDatabase calls do with a connection to a database, which it closes as
+// soon as ctx is done.
 func (s *Server) withDatabase(ctx context.Context, database string, do func(*sql.DB) error) (err error) {
-	connector, err := firebirdsql.NewConnector(s.dsn(database))
+	ctx, release := context.WithCancel(ctx)
+	defer release()
+	// After a cancellation the driver waits for an answer, which a server that
+	// is stuck never gives: closing the connection ends the wait.
+	dial := func(dialCtx context.Context, network, address string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(dialCtx, network, address)
+		if err == nil {
+			context.AfterFunc(ctx, func() { _ = conn.Close() })
+		}
+		return conn, err
+	}
+	connector, err := firebirdsql.NewConnector(s.dsn(database), firebirdsql.WithDialer(dial))
 	if err != nil {
 		// The error may have the DSN, and so the password.
 		return fmt.Errorf("connect to the database %s: its name or the server is not valid", database)
 	}
 	db := sql.OpenDB(connector)
 	defer func() {
+		if err != nil && ctx.Err() != nil {
+			// Not that the connection is closed.
+			err = fmt.Errorf("use the database %s: %w", database, ctx.Err())
+		}
 		if closeErr := db.Close(); closeErr != nil && err == nil {
 			err = fmt.Errorf("disconnect from the database %s: %w", database, closeErr)
 		}

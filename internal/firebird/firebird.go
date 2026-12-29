@@ -16,6 +16,9 @@ import (
 // connectTimeout limits the time to connect and log in.
 const connectTimeout = 30 * time.Second
 
+// closeTimeout limits the time to log out.
+const closeTimeout = 10 * time.Second
+
 // Codes of the Services API (ibase.h), which the driver doesn't export.
 const (
 	actionBackup   = 1   // isc_action_svc_backup
@@ -128,6 +131,8 @@ func (s *Server) run(ctx context.Context, what string, request []byte) error {
 	})
 }
 
+// withService calls do with a connection to the services of the server, which
+// it closes as soon as ctx is done.
 func (s *Server) withService(ctx context.Context, do func(*firebirdsql.ServiceManager) error) (err error) {
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
@@ -136,9 +141,18 @@ func (s *Server) withService(ctx context.Context, do func(*firebirdsql.ServiceMa
 	if err != nil {
 		return fmt.Errorf("connect to the Firebird server %s: %w", s.address, oneLine(err))
 	}
+	// Some requests of the driver take no context.
+	stop := context.AfterFunc(ctx, func() { _ = svc.CloseContext(ctx) })
 	defer func() {
+		stop()
+		if err != nil && ctx.Err() != nil {
+			// Not that the connection is closed.
+			err = fmt.Errorf("use the Firebird server %s: %w", s.address, ctx.Err())
+		}
+		closeCtx, cancel := context.WithTimeout(ctx, closeTimeout)
+		defer cancel()
 		// After an error the connection may be broken: closing it adds nothing.
-		if closeErr := svc.Close(); closeErr != nil && err == nil {
+		if closeErr := svc.CloseContext(closeCtx); closeErr != nil && err == nil {
 			err = fmt.Errorf("disconnect from the Firebird server: %w", closeErr)
 		}
 	}()

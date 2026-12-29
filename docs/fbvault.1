@@ -91,6 +91,9 @@ Cancel the running backup or restore, and wait until it has stopped.
 Firebird can't stop
 .BR nbackup " or " gbak :
 the server ends by itself what it was doing.
+Ctrl\-C and
+.B SIGTERM
+do the same for the command they are sent to; a second one ends it at once, without cleaning up.
 .SS delete
 Delete a backup from the repository.
 .TP

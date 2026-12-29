@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,25 +35,32 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	if err := t.step("locking the database"); err != nil {
 		return b, err
 	}
+	// The last moment: the lock doesn't stop for a cancellation.
+	if err := ctx.Err(); err != nil {
+		return b, fmt.Errorf("lock the database %s: %w", b.Database, err)
+	}
 	if err := repository.MarkLocked(cfg.Stanza, b.Database, ""); err != nil {
 		return b, err
 	}
 	// A cancelled request may lock the database all the same.
-	if err := server.LockDatabase(context.WithoutCancel(ctx), b.Database); err != nil {
-		if firebird.Refused(err) {
-			err = errors.Join(err, repository.UnmarkLocked(cfg.Stanza, b.Database))
-		}
-		return b, err
+	err = defaultPatience().insist(context.WithoutCancel(ctx), t.logger, server, "the lock of the database", func(ctx context.Context) error {
+		return server.LockDatabase(ctx, b.Database)
+	})
+	if firebird.Refused(err) {
+		return b, errors.Join(err, repository.UnmarkLocked(cfg.Stanza, b.Database))
+	}
+	if err != nil {
+		return b, fmt.Errorf("the database %s may be locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP: %w", b.Database, err)
 	}
 	stored := false
 	defer func() {
 		// Also if the job is cancelled.
-		unlockErr := server.UnlockDatabase(context.WithoutCancel(ctx), b.Database)
+		unlockErr := unlock(context.WithoutCancel(ctx), t.logger, server, b.Database)
 		if unlockErr == nil {
 			err = errors.Join(err, repository.UnmarkLocked(cfg.Stanza, b.Database))
 			return
 		}
-		unlockErr = fmt.Errorf("the database %s is still locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP: %w", b.Database, unlockErr)
+		unlockErr = fmt.Errorf("the database %s may still be locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP: %w", b.Database, unlockErr)
 		if stored {
 			unlockErr = fmt.Errorf("the backup %s is stored, but %w", b.ID, unlockErr)
 		}
@@ -82,6 +90,13 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	return added, nil
 }
 
+// unlock unlocks a database. It fails if the server stops answering.
+func unlock(ctx context.Context, logger *slog.Logger, server Server, database string) error {
+	return defaultPatience().insist(ctx, logger, server, "the unlock of the database", func(ctx context.Context) error {
+		return server.UnlockDatabase(ctx, database)
+	})
+}
+
 // unlockLeft unlocks a database that an archive backup left locked because it
 // was killed.
 func unlockLeft(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, server Server, name string) error {
@@ -102,7 +117,7 @@ func unlockLeft(ctx context.Context, t *tracker, cfg *config.Config, repository 
 	}
 	if ours {
 		t.logger.Warn("unlocking the database, which a killed backup left locked", "database", name)
-		if err := server.UnlockDatabase(ctx, name); err != nil {
+		if err := unlock(ctx, t.logger, server, name); err != nil {
 			return err
 		}
 	}

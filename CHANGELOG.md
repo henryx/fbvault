@@ -11,12 +11,16 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 - While a database has a damaged backup, `restore` needs `--set`, `delete` deletes only the damaged one, and `expire` deletes
   nothing of that database.
+- A second Ctrl-C or `SIGTERM` ends the command at once, without cleaning up.
 
 ### Fixed
 
 - A damaged or missing `backup.json` no longer makes `list`, `info` and `backup` fail, nor `expire` for the other databases:
   they log a warning or report the damaged file. `delete` can delete the damaged backup.
 - A damaged record of a job no longer makes `status` and `cancel` fail, and a power loss no longer leaves one empty.
+- When the server stops answering, Ctrl-C, `SIGTERM` and `cancel` stop the command, and an archive backup that is locking or
+  unlocking the database gives up after 2 minutes. They could wait forever, with the stanza locked.
+- An archive backup that is cancelled before it locks the database no longer locks it.
 
 ## [0.2.0] - 2026-12-29
 

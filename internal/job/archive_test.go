@@ -25,6 +25,7 @@ type archiveServer struct {
 	lockErr   error
 	unlockErr error
 	onLock    func()
+	onState   func()
 }
 
 func newArchiveServer(t *testing.T) *archiveServer {
@@ -40,6 +41,9 @@ func (s *archiveServer) write(t *testing.T, guid string) {
 }
 
 func (s *archiveServer) Database(context.Context, string) (firebird.Database, error) {
+	if s.onState != nil {
+		s.onState()
+	}
 	return firebird.Database{Path: s.path, Locked: s.locked}, nil
 }
 
@@ -96,7 +100,7 @@ func TestArchive(t *testing.T) {
 	// The connection is lost at the unlock: the next backup unlocks it.
 	server.unlockErr = errors.New("connection lost")
 	err := run(t.Context())
-	require.ErrorContains(t, err, "still locked")
+	require.ErrorContains(t, err, "may still be locked")
 	require.ErrorContains(t, err, "is stored")
 	assert.True(t, marked())
 	server.unlockErr = nil
@@ -127,6 +131,16 @@ func TestArchive(t *testing.T) {
 	assert.True(t, server.locked)
 	assert.True(t, marked())
 	assert.Len(t, stored(t, cfg), 4)
+}
+
+// Cancelled before it is locked.
+func TestArchiveCancelledEarly(t *testing.T) {
+	server := newArchiveServer(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	server.onState = cancel
+	server.onLock = func() { t.Error("it must not lock the database") }
+	err := Backup(ctx, slog.New(slog.DiscardHandler), archiveConfig(t), server, "Sales", repo.Full)
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestArchiveUnreadable(t *testing.T) {

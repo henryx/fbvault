@@ -284,7 +284,9 @@ FBVault must be able to read the file of the database. If it sees the folder at 
 sudo setfacl -R -m u:backup:rX -m d:u:backup:rX /srv/firebird/data
 ```
 
-The database is unlocked also if the copy fails or is cancelled. If FBVault is killed or loses the server before it can do so, the database stays locked and the `.delta` file grows: the next `backup` of that database unlocks it first, and logs a warning. To unlock it at once, run `ALTER DATABASE END BACKUP` in `isql`. If someone else has locked the database, `backup` fails and leaves it as it is.
+The database is unlocked also if the copy fails or is cancelled. FBVault waits for the unlock as long as it takes, since merging a large `.delta` file can be slow, but gives up if the server answers nothing at all for 2 minutes.
+
+If FBVault gives up, is killed or loses the server before it can do so, the database stays locked and the `.delta` file grows: the next `backup` of that database unlocks it first, and logs a warning. To unlock it at once, run `ALTER DATABASE END BACKUP` in `isql`. If someone else has locked the database, `backup` fails and leaves it as it is.
 
 #### Encrypted databases
 
@@ -401,13 +403,15 @@ STARTED               COMMAND  DATABASE  STATE      DURATION  MESSAGE
 $ fbvault --stanza fb01 cancel
 ```
 
-It has no flags of its own. It asks the running backup or restore of the stanza to stop, waits until it has, and fails if none is running or if it ends by itself first. It works through the repository, so it can run on another host or in another container. The cancelled command deletes its files from the spool folder, stores nothing in the repository, and ends with exit code `1`. Ctrl-C does the same.
+It has no flags of its own. It asks the running backup or restore of the stanza to stop, waits until it has, and fails if none is running or if it ends by itself first. It works through the repository, so it can run on another host or in another container. The cancelled command deletes its files from the spool folder, stores nothing in the repository, and ends with exit code `1`. Ctrl-C and `SIGTERM` do the same.
+
+A second Ctrl-C or `SIGTERM` ends the command at once, without cleaning up: `status` then shows it as `interrupted`, and the next `backup` or `restore` cleans up after it. Use it only if the first one is not enough: it can leave the database of an [archive backup](#archive-backups) locked.
 
 Firebird has no way to stop `nbackup`, so if the server is already working, it goes on by itself to the end.
 
 After a cancelled backup, the database stays online and nothing is left behind, but another backup of that database fails until the server has finished. Firebird also records the cancelled backup in its history, so if it was a full one, the next `diff` fails and asks for a new full backup. An `incr` can fail too, if it would be based on the cancelled backup, and its error says which type to make instead.
 
-The same is true of `gbak`, for a logical backup or restore. Cancelling an archive backup leaves nothing running on the server: FBVault stops the copy and unlocks the database.
+The same is true of `gbak`, for a logical backup or restore. Cancelling an archive backup leaves nothing running on the server: FBVault stops the copy and unlocks the database, which it waits for.
 
 After a cancelled restore, the server can leave a database at the target, complete or not. Wait until the server has finished, then delete it.
 
