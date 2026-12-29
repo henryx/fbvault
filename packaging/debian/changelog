@@ -1,3 +1,9 @@
+fbvault (0.2.0-1) unstable; urgency=medium
+
+  * Add incremental, logical and archive backups.
+
+ -- Enrico Bianchi <enrico.bianchi@gmail.com>  Tue, 29 Dec 2026 01:11:25 +0100
+
 fbvault (0.1.1-1) unstable; urgency=high
 
   * Refuse databases with more than one file, whose backups were incomplete.
