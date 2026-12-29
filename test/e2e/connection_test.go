@@ -115,6 +115,7 @@ func (l *log) String() string {
 // key.
 type agent struct {
 	port  string
+	args  []string
 	log   *log
 	cmd   *exec.Cmd
 	ended chan struct{}
@@ -151,15 +152,24 @@ ca-file = %q
 cert-file = %q
 key-file = %q
 %s`, ca, cert, key, stanzas))
-	a := &agent{port: freePort(t), log: &log{}, ended: make(chan struct{})}
-	a.cmd = command(t, nil, "-C", config, "agent", "--tls-agent-port", a.port)
+	a := &agent{port: freePort(t)}
+	a.args = []string{"-C", config, "agent", "--tls-agent-port", a.port}
+	a.start(t)
+	return a
+}
+
+// start starts the agent, or starts it again after it has ended.
+func (a *agent) start(t *testing.T) {
+	t.Helper()
+	a.log, a.ended = &log{}, make(chan struct{})
+	a.cmd = command(t, nil, a.args...)
 	a.cmd.Stderr = a.log
+	cmd, ended := a.cmd, a.ended
 	require.NoError(t, a.cmd.Start())
 	// It ends when the command does: at the latest, killed by the cleanup.
-	go func() { defer close(a.ended); _ = a.cmd.Wait() }()
-	t.Cleanup(func() { _ = a.cmd.Process.Kill(); <-a.ended })
+	go func() { defer close(ended); _ = cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-ended })
 	require.Eventually(t, func() bool { return strings.Contains(a.log.String(), "agent started") }, 10*time.Second, 10*time.Millisecond, a.log)
-	return a
 }
 
 // clientArgs are the flags of a command that uses an agent.
@@ -177,7 +187,7 @@ func TestAgentConnection(t *testing.T) {
 	assert.Contains(t, a.log.String(), "sales", "it says what it serves")
 
 	for _, command := range [][]string{
-		{"backup", "--db", "Sales"}, {"restore", "--db", "Sales"}, {"stanza-unlock"},
+		{"restore", "--db", "Sales"},
 	} {
 		r := fbvault(t, append(clientArgs(t, a.port, ca.file, clientCert, clientKey), command...)...)
 		assert.Equal(t, 1, r.code, command)
@@ -192,7 +202,7 @@ func TestAgentConnection(t *testing.T) {
 		"stanza without a key": {"-N", "local"},
 		"wrong key":            {"-K", strings.Repeat("wrong", 8)},
 	} {
-		r := fbvault(t, append(clientArgs(t, a.port, ca.file, clientCert, clientKey, flags...), "backup", "--db", "Sales")...)
+		r := fbvault(t, append(clientArgs(t, a.port, ca.file, clientCert, clientKey, flags...), "restore", "--db", "Sales")...)
 		assert.Equal(t, 1, r.code, name)
 		assert.Contains(t, r.stderr, refused, name)
 		assert.NotContains(t, r.stderr, notYet, name)
@@ -216,7 +226,7 @@ func TestAgentCertificates(t *testing.T) {
 	clientCert, clientKey := ca.issue(t, "repository")
 	run := func(t *testing.T, args []string) result {
 		t.Helper()
-		r := fbvault(t, append(args, "backup", "--db", "Sales")...)
+		r := fbvault(t, append(args, "restore", "--db", "Sales")...)
 		assert.Equal(t, 1, r.code)
 		assert.NotContains(t, r.stderr, notYet)
 		return r
@@ -294,7 +304,7 @@ func TestAgentProtocol(t *testing.T) {
 	t.Cleanup(func() { _ = server.Close() })
 	_, port, err := net.SplitHostPort(listener.Addr().String())
 	require.NoError(t, err)
-	r := fbvault(t, append(clientArgs(t, port, ca.file, clientCert, clientKey), "backup", "--db", "Sales")...)
+	r := fbvault(t, append(clientArgs(t, port, ca.file, clientCert, clientKey), "restore", "--db", "Sales")...)
 	assert.Equal(t, 1, r.code)
 	assert.Contains(t, r.stderr, "protocol 2")
 	assert.Contains(t, r.stderr, "same version of FBVault")
@@ -337,7 +347,7 @@ func TestAgentSilentClients(t *testing.T) {
 			require.NoError(t, conn.SetReadDeadline(time.Now().Add(30*time.Second)))
 			_, err := io.Copy(io.Discard, conn)
 			require.NotErrorIs(t, err, os.ErrDeadlineExceeded, "it keeps the connection")
-			r := fbvault(t, append(clientArgs(t, a.port, ca.file, clientCert, clientKey), "backup", "--db", "Sales")...)
+			r := fbvault(t, append(clientArgs(t, a.port, ca.file, clientCert, clientKey), "restore", "--db", "Sales")...)
 			assert.Contains(t, r.stderr, notYet, "it still works")
 		})
 	}

@@ -18,7 +18,7 @@ import (
 // or for a physical backup also repo.Diff or repo.Incr; without a full backup,
 // these become full. With the setting repo-expire-auto, the old backups of the
 // database then expire.
-func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Firebird, database, backupType string) (err error) {
+func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Source, database, backupType string) (err error) {
 	if cfg.ExpireAuto && cfg.RetentionFull == 0 {
 		return fmt.Errorf("%w: repo-retention-full, which repo-expire-auto needs", config.ErrMissing)
 	}
@@ -52,7 +52,7 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Fir
 }
 
 // backup makes a backup and returns its ID.
-func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Firebird, database, backupType string) (id string, err error) {
+func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Source, database, backupType string) (id string, err error) {
 	logger := t.logger
 	// A damaged one must not prevent new ones: the server chooses the base, and
 	// store checks that it is one of the others.
@@ -107,7 +107,7 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 
 // backupToSpool makes the backup b, physical or logical: the server writes it to
 // the spool folder.
-func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Firebird, b repo.Backup, base base) (_ repo.Backup, err error) {
+func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Source, b repo.Backup, base base) (_ repo.Backup, err error) {
 	if err := t.step("the server is making the backup"); err != nil {
 		return b, err
 	}

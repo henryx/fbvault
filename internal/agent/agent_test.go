@@ -91,9 +91,10 @@ func TestCheckAnswer(t *testing.T) {
 }
 
 type fakeFirebird struct {
-	history []firebird.HistoryEntry
-	err     error
-	asked   string // the database
+	Firebird // the methods that a test doesn't expect
+	history  []firebird.HistoryEntry
+	err      error
+	asked    string // the database
 }
 
 func (f *fakeFirebird) Version(context.Context) (string, error) { return "Firebird 5", f.err }

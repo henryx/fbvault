@@ -30,13 +30,7 @@ type Checker interface {
 type Firebird interface {
 	HistoryServer
 	Checker
-	// Clean deletes the files that a killed command left.
-	Clean(ctx context.Context) error
-
-	// Backup makes a backup of a level of a database, and Export a logical one.
-	// Closing the file deletes it.
-	Backup(ctx context.Context, database string, level int) (firebird.File, error)
-	Export(ctx context.Context, database string) (firebird.File, error)
+	Source
 
 	// Receive stores a backup whose data write writes, and returns a name for
 	// the methods below. If write fails, it stores nothing.
@@ -47,14 +41,31 @@ type Firebird interface {
 	Restore(ctx context.Context, database string, names ...string) error
 	Import(ctx context.Context, database, name string) error
 	Discard(ctx context.Context, name string) error
+}
 
+// Source is what Backup needs of the Firebird side of a stanza. If a file is
+// storage.Compressed, it is as the setting compress-type says.
+type Source interface {
+	Unlocker
+	Version(ctx context.Context) (string, error)
+	// Clean deletes the files that a killed command left.
+	Clean(ctx context.Context) error
+	// Backup makes a backup of a level of a database, and Export a logical one.
+	// Closing the file deletes it.
+	Backup(ctx context.Context, database string, level int) (firebird.File, error)
+	Export(ctx context.Context, database string) (firebird.File, error)
+	// LockDatabase fails if the server stops answering.
+	LockDatabase(ctx context.Context, database string) error
+}
+
+// Unlocker is what Unlock needs of the Firebird side of a stanza.
+type Unlocker interface {
 	// Database describes a database, and OpenDatabase opens its file, which
 	// doesn't change while the database is locked. The path in the description
 	// must be one that Database returned: over a network, check it.
 	Database(ctx context.Context, database string) (firebird.Database, error)
 	OpenDatabase(ctx context.Context, database firebird.Database) (firebird.File, error)
-	// LockDatabase and UnlockDatabase fail if the server stops answering.
-	LockDatabase(ctx context.Context, database string) error
+	// UnlockDatabase fails if the server stops answering.
 	UnlockDatabase(ctx context.Context, database string) error
 }
 

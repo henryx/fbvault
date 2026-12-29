@@ -231,7 +231,7 @@ The spool folder needs room for the largest database, uncompressed, and for a re
 
 ### Agents
 
-**Not complete yet:** `stanza-create` and `info` work through an agent, but `backup`, `restore` and `stanza-unlock` fail with exit code `1`.
+**Not complete yet:** every command works through an agent but `restore`, which fails with exit code `1`. To restore such a backup, run FBVault where it reaches the Firebird server and its spool folder, with a copy of the repository.
 
 An agent lets FBVault back up a Firebird server on another machine without a shared folder. `fbvault agent` runs on the machine of the Firebird server; all the other commands run on the machine of the repository, and contact it. The two authenticate each other with TLS certificates, and each stanza has a key, the same on both. Make one with `openssl rand -hex 32`.
 
@@ -299,7 +299,7 @@ time=2026-12-29T23:13:14.550+01:00 level=INFO msg="agent started" address=0.0.0.
 
 It runs until Ctrl-C or `SIGTERM`, and then ends with exit code `0`. It reads the configuration file and the certificates when it starts: restart it after changing them. It logs a warning for each client that it refuses. The client gets the same error whether the stanza doesn't exist, has no `stanza-key` or has another one; only the log of the agent tells more. It also logs the requests that fail.
 
-A command waits for the server as long as it does without an agent, but fails if the agent itself doesn't answer for 30 seconds. If the command is interrupted, or its machine disappears, the agent stops what it was doing for it.
+A command waits for the server as long as it does without an agent, but fails if the agent itself doesn't answer for 30 seconds. If the command is interrupted, or its machine disappears, the agent stops what it was doing for it: it deletes the files of a backup from its spool folder, and unlocks the database of an archive one. When the agent itself is told to stop, it does this first, so give it time to end. If it is killed, the next `backup` of the database does it, as for a [command that is killed](#archive-backups).
 
 Both machines must have the same version of the protocol between them, which the same version of FBVault always has; otherwise the command fails and says so.
 
@@ -384,6 +384,12 @@ An incremental backup continues the chain from the newest backup in the reposito
 Without a full backup in the repository, `incr` makes one too. It fails, and stores nothing, if Firebird doesn't start from the newest backup in the repository: for example because someone made one by hand, a backup was cancelled or deleted, or the database was restored. The error then says which type to make instead. If that is `diff` and it fails too, make a full backup.
 
 Other programs can keep working on the database during a backup, as long as they connect through the server. A program that opens the file directly, with Firebird's embedded engine, locks it, and the backup fails with `Database already opened with engine instance, incompatible with current`. To avoid this, close that program and connect with the server's name before the path: `isql localhost:/srv/firebird/sales.fdb`, not `isql /srv/firebird/sales.fdb`.
+
+#### Backups through an agent
+
+If the stanza has an [agent](#agents), the server writes the backup to the spool folder of its machine, and for an `archive` one the agent reads the file of the database there. The agent compresses the data as the `compress-type` of the machine of the repository says, and sends it with its SHA-256 checksum. The backup is added to the repository only if all of it has arrived and has that checksum. The other settings, the types and the errors are the same, and a chain can have backups made with and without an agent.
+
+During an `archive` backup the database stays locked until all the data has arrived, so the slower the network, the longer the `.delta` file grows: check the room in the folder of the database, or use `physical`, which locks nothing while it sends the data.
 
 #### Logical backups
 

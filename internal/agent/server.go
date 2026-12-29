@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"fbvault/internal/config"
@@ -39,6 +40,13 @@ type Firebird interface {
 	Version(ctx context.Context) (string, error)
 	Check(ctx context.Context) error
 	History(ctx context.Context, database string) ([]firebird.HistoryEntry, error)
+	Clean(ctx context.Context) error
+	Backup(ctx context.Context, database string, level int) (firebird.File, error)
+	Export(ctx context.Context, database string) (firebird.File, error)
+	Database(ctx context.Context, database string) (firebird.Database, error)
+	OpenDatabase(ctx context.Context, database firebird.Database) (firebird.File, error)
+	LockDatabase(ctx context.Context, database string) error
+	UnlockDatabase(ctx context.Context, database string) error
 }
 
 // Server is an agent. It is safe for concurrent use.
@@ -46,6 +54,11 @@ type Server struct {
 	logger  *slog.Logger
 	cfg     *config.AgentConfig
 	stanzas map[string]Firebird // by name, those of cfg
+	locks   locks
+
+	mu       sync.Mutex     // protects stopping, and running.Add
+	stopping bool           // it accepts no other request
+	running  sync.WaitGroup // the requests
 }
 
 // NewServer returns the agent with the settings of cfg, which uses the server
@@ -59,7 +72,8 @@ func NewServer(logger *slog.Logger, cfg *config.AgentConfig, open func(*config.C
 }
 
 // Run serves the stanzas until ctx is done, which is not an error. It then
-// cancels the running requests.
+// cancels the running requests, and waits until they have unlocked the databases
+// and deleted their files. It can run only once.
 func (s *Server) Run(ctx context.Context) error {
 	pair, clients, err := loadTLS(s.cfg.Listen, "tls-agent-")
 	if err != nil {
@@ -86,30 +100,62 @@ func (s *Server) Run(ctx context.Context) error {
 			ClientAuth:   tls.RequireAndVerifyClientCert,
 			ClientCAs:    clients,
 		},
-		BaseContext: func(net.Listener) context.Context { return ctx },
 		// Such as a client whose certificate is not good.
 		ErrorLog: slog.NewLogLogger(s.logger.Handler(), slog.LevelWarn),
 	}
+	// The requests end with a reason that the client can tell its user.
+	base, cancelBase := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer cancelBase(nil)
+	server.BaseContext = func(net.Listener) context.Context { return base }
 	stopped := make(chan struct{})
 	// It runs when ctx is done, unless Serve has failed before; Run waits for it.
 	cancel := context.AfterFunc(ctx, func() {
 		defer close(stopped)
+		s.logger.Info("agent stopping")
+		cancelBase(errStopping)
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
 		defer cancel()
 		if err := server.Shutdown(stopCtx); err != nil {
 			s.logger.Debug("closing the connections that are still open", "error", err)
 			_ = server.Close() // the listener is closed already
 		}
+		s.wait()
 	})
 	s.logger.Info("agent started", "address", listener.Addr().String(), "stanzas", slices.Sorted(maps.Keys(s.cfg.Stanzas)))
 	err = server.ServeTLS(listener, "", "")
 	if !errors.Is(err, http.ErrServerClosed) {
-		cancel()
-		return fmt.Errorf("serve: %w", errors.Join(err, server.Close()))
+		if !cancel() {
+			<-stopped
+		}
+		cancelBase(errStopping)
+		err = errors.Join(err, server.Close())
+		s.wait()
+		return fmt.Errorf("serve: %w", err)
 	}
 	<-stopped
 	s.logger.Info("agent stopped")
 	return nil
+}
+
+var errStopping = errors.New("the agent is stopping")
+
+// begin counts a request, unless the agent is stopping. The request must call
+// s.running.Done.
+func (s *Server) begin() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.stopping {
+		s.running.Add(1)
+	}
+	return !s.stopping
+}
+
+// wait refuses other requests, and waits for the end of those that are running.
+func (s *Server) wait() {
+	s.mu.Lock()
+	s.stopping = true
+	s.mu.Unlock()
+	s.running.Wait()
 }
 
 // handler returns the requests that the agent answers.
@@ -125,8 +171,25 @@ func (s *Server) handler() http.Handler {
 		return nil, fb.Check(r.Context())
 	}))
 	mux.Handle("GET "+historyPath, s.answer(func(fb Firebird, r *http.Request) (any, error) {
-		return fb.History(r.Context(), r.URL.Query().Get(databaseParameter))
+		return fb.History(r.Context(), database(r))
 	}))
+	mux.Handle("POST "+cleanPath, s.answer(func(fb Firebird, r *http.Request) (any, error) {
+		return nil, fb.Clean(r.Context())
+	}))
+	mux.HandleFunc("POST "+backupPath, s.backup)
+	mux.HandleFunc("POST "+exportPath, s.export)
+	mux.Handle("GET "+databasePath, s.answer(func(fb Firebird, r *http.Request) (any, error) {
+		return fb.Database(r.Context(), database(r))
+	}))
+	mux.Handle("GET "+namePath, s.answer(func(fb Firebird, r *http.Request) (any, error) {
+		return ofFile(fb, r, func(file firebird.File) (string, error) { return file.Name(), nil })
+	}))
+	mux.Handle("GET "+headerPath, s.answer(func(fb Firebird, r *http.Request) (any, error) {
+		return ofFile(fb, r, firebird.File.Header)
+	}))
+	mux.HandleFunc("GET "+dataPath, s.data)
+	mux.HandleFunc("POST "+lockPath, s.lock)
+	mux.Handle("POST "+unlockPath, s.answer(s.unlock))
 	return s.authenticate(mux)
 }
 
@@ -135,17 +198,13 @@ func (s *Server) handler() http.Handler {
 // agent stops.
 func (s *Server) answer(do func(Firebird, *http.Request) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		stanza := r.Header.Get(stanzaHeader)
-		result, err := do(s.stanzas[stanza], r)
+		result, err := do(s.firebird(r), r)
 		var data []byte
 		if err == nil {
 			data, err = json.Marshal(result)
 		}
 		if err != nil {
-			// The user of the client sees it, and that of this machine may have to
-			// solve it.
-			s.logger.Warn("request failed", "stanza", stanza, "path", r.URL.Path, "error", err)
-			s.fail(w, http.StatusInternalServerError, err)
+			s.failRequest(w, r, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -183,6 +242,11 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			s.fail(w, http.StatusForbidden, errRefused)
 			return
 		}
+		if !s.begin() {
+			s.fail(w, http.StatusServiceUnavailable, errStopping)
+			return
+		}
+		defer s.running.Done()
 		logger.Debug("request", "stanza", name)
 		next.ServeHTTP(w, r)
 	})
@@ -198,11 +262,35 @@ func sameKey(header, want string) bool {
 	return same && ok && err == nil && want != ""
 }
 
+// firebird returns the Firebird side of the stanza of a request, already
+// authenticated.
+func (s *Server) firebird(r *http.Request) Firebird {
+	return s.stanzas[r.Header.Get(stanzaHeader)]
+}
+
+func database(r *http.Request) string { return r.URL.Query().Get(databaseParameter) }
+
+// failRequest answers with the error of a request, and logs it: the user of the
+// client sees it, but that of this machine may have to solve it.
+func (s *Server) failRequest(w http.ResponseWriter, r *http.Request, err error) {
+	s.fail(w, http.StatusInternalServerError, s.failed(r, err))
+}
+
+// failed logs the error of a request and returns it, or errStopping if that is
+// why.
+func (s *Server) failed(r *http.Request, err error) error {
+	if errors.Is(context.Cause(r.Context()), errStopping) {
+		err = errStopping
+	}
+	s.logger.Warn("request failed", "stanza", r.Header.Get(stanzaHeader), "path", r.URL.Path, "error", err)
+	return err
+}
+
 // fail answers with an error.
 func (s *Server) fail(w http.ResponseWriter, status int, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(failure{Error: err.Error()}); err != nil {
+	if err := json.NewEncoder(w).Encode(newFailure(err)); err != nil {
 		s.logger.Debug("can't answer", "error", err)
 	}
 }

@@ -26,6 +26,7 @@ type proxy struct {
 	answers  []int      // of the server, by connection
 	silentAt [2]int     // the connection and its answer, from 1, that is not forwarded; 0, 0 for none
 	silent   bool
+	slow     bool // to interrupt a transfer in the middle
 	conns    []net.Conn
 }
 
@@ -108,6 +109,12 @@ func (p *proxy) answer(conn int, first bool) bool {
 func (p *proxy) forward(dst, src net.Conn, drop func() bool) {
 	buffer := make([]byte, 64*1024)
 	for {
+		p.mu.Lock()
+		slow := p.slow
+		p.mu.Unlock()
+		if slow {
+			time.Sleep(5 * time.Millisecond)
+		}
 		n, err := src.Read(buffer)
 		if n > 0 && !drop() {
 			if _, err := dst.Write(buffer[:n]); err != nil {

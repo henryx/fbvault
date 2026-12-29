@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"fbvault/internal/config"
+	"fbvault/internal/firebird"
 )
 
 // protocol is the version of the protocol: a side refuses any other.
@@ -34,13 +35,74 @@ const (
 	versionPath = "/version"     // a string
 	spoolPath   = "/spool/check" // nothing
 	historyPath = "/history"     // []firebird.HistoryEntry
+	cleanPath   = "/spool/clean" // nothing
+
+	// The answers are data: see transfer.
+	backupPath = "/backup" // with nbackup
+	exportPath = "/export" // with gbak
+
+	databasePath = "/database"        // a firebird.Database
+	namePath     = "/database/name"   // the path of its file; it checks that the agent can read it
+	headerPath   = "/database/header" // the firebird.BackupHeader of its file
+	dataPath     = "/database/data"   // its file, as data, while it is locked
+	unlockPath   = "/database/unlock" // nothing
+	// The answer to a lock ends when the database is unlocked. If the request
+	// ends before, the agent unlocks it.
+	lockPath = "/database/lock"
 
 	databaseParameter = "database"
+	levelParameter    = "level"
+	compressParameter = "compress"
+)
+
+// Data is the body of an answer, compressed. The answer has the
+// firebird.BackupHeader in a header, unless the backup is logical, and one of
+// the trailers. Without either it is not complete.
+const (
+	backupHeader   = "Fbvault-Backup"
+	digestTrailer  = "Fbvault-Digest"  // a storage.Digest
+	failureTrailer = "Fbvault-Failure" // a failure
 )
 
 // failure is the body of an answer that is not a success.
 type failure struct {
 	Error string `json:"error"`
+	// Kind tells the errors that the commands treat in their own way.
+	Kind string `json:"kind,omitempty"`
+}
+
+// The kinds of failures.
+const (
+	kindRefused = "refused" // for firebird.Refused
+	kindNoBase  = "no-base" // firebird.ErrNoBase, which is also refused
+)
+
+func newFailure(err error) failure {
+	f := failure{Error: err.Error()}
+	switch {
+	case errors.Is(err, firebird.ErrNoBase):
+		f.Kind = kindNoBase
+	case firebird.Refused(err):
+		f.Kind = kindRefused
+	}
+	return f
+}
+
+// remoteError is a failure of the other side.
+type remoteError struct{ failure }
+
+func (e remoteError) Error() string { return e.failure.Error }
+
+// Is lets errors.Is find the errors that the kind stands for.
+func (e remoteError) Is(target error) bool {
+	switch target {
+	case firebird.ErrNoBase:
+		return e.Kind == kindNoBase
+	case firebird.ErrRefused:
+		return e.Kind == kindNoBase || e.Kind == kindRefused
+	default:
+		return false
+	}
 }
 
 // Each side checks that the other one is there: after pingEvery without

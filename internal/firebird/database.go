@@ -12,6 +12,7 @@ import (
 
 // Database is what a server says of one of its databases.
 type Database struct {
+	Name   string // as the user named it: an alias or a path on the server
 	Path   string // of its file, or of the first one, on the server
 	Locked bool   // for a copy of its file
 }
@@ -24,7 +25,7 @@ func (s *Server) Database(ctx context.Context, database string) (d Database, err
 		if err != nil {
 			return fmt.Errorf("read the state of the database %s: %w", database, oneLine(err))
 		}
-		d.Locked = state != 0
+		d.Name, d.Locked = database, state != 0
 		return nil
 	})
 	return d, err
@@ -57,8 +58,12 @@ func (s *Server) alter(ctx context.Context, what, database, statement string) er
 // have.
 func Refused(err error) bool {
 	var fbErr *firebirdsql.FbError
-	return errors.As(err, &fbErr)
+	return errors.As(err, &fbErr) || errors.Is(err, ErrRefused)
 }
+
+// ErrRefused marks, for Refused, an error of the server that arrived from
+// another machine.
+var ErrRefused = errors.New("refused by the server")
 
 // withDatabase calls do with a connection to a database, which it closes as
 // soon as ctx is done.

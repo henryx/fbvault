@@ -156,8 +156,8 @@ Let the machine of the repository back up the Firebird server of this one.
 It runs until Ctrl\-C or
 .BR SIGTERM .
 It is not complete yet:
-.BR stanza\-create " and " info
-work through it, but not backups and restores.
+.B restore
+doesn't work through it.
 It serves the stanzas of the configuration file that have a
 .BR stanza\-key ,
 and takes their settings only from there.
@@ -277,7 +277,7 @@ Give it as
 \fB\-H, \-\-agent\-address\fR \fIADDRESS\fR
 The agent on the machine of the Firebird server.
 By default there is none, and FBVault uses the server itself.
-Backups through an agent are not available yet.
+Restores through an agent are not available yet.
 .TP
 \fB\-O, \-\-agent\-port\fR \fIPORT\fR
 The port of the agent.

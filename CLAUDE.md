@@ -49,6 +49,7 @@ flowchart TD
     local --> config
     agent --> config
     agent --> firebird
+    agent --> storage
     local --> firebird
     repo --> storage
     repo --> lock

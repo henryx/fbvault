@@ -189,6 +189,17 @@ func TestArchiveProblems(t *testing.T) {
 	})
 }
 
+// fill makes a database large, with data that doesn't compress much.
+func fill(t *testing.T, fb *services.Firebird, database string) {
+	t.Helper()
+	_, err := fb.SQL(t.Context(), database, `create table big (s varchar(2000) character set octets); commit;
+set term ^; execute block as declare i int = 0; declare s varchar(2000) character set octets; begin
+while (i < 60) do begin s = coalesce(s, '') || gen_uuid(); i = i + 1; end
+i = 0; while (i < 60000) do begin insert into big values (gen_uuid() || :s); i = i + 1; end end^
+set term ;^ commit;`)
+	require.NoError(t, err)
+}
+
 // The database is large enough to stop FBVault while it copies the file.
 func TestArchiveInterrupted(t *testing.T) {
 	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
@@ -197,12 +208,7 @@ func TestArchiveInterrupted(t *testing.T) {
 		env := append(withData(fb, settings(fb, stanza, repo)), "FBVAULT_MODE=archive")
 		createSharedDatabase(t, fb, database)
 		require.Equal(t, 0, fbvaultEnv(t, env, "stanza-create").code)
-		_, err := fb.SQL(t.Context(), database, `create table big (s varchar(2000) character set octets); commit;
-set term ^; execute block as declare i int = 0; declare s varchar(2000) character set octets; begin
-while (i < 60) do begin s = coalesce(s, '') || gen_uuid(); i = i + 1; end
-i = 0; while (i < 60000) do begin insert into big values (gen_uuid() || :s); i = i + 1; end end^
-set term ;^ commit;`)
-		require.NoError(t, err)
+		fill(t, fb, database)
 
 		// interrupt starts a backup and sends a signal during the copy.
 		interrupt := func(signal syscall.Signal) {
@@ -239,7 +245,7 @@ set term ;^ commit;`)
 
 		// Someone unlocked it, and someone else locked it again.
 		interrupt(syscall.SIGKILL)
-		_, err = fb.SQL(t.Context(), database, "alter database end backup; commit; alter database begin backup; commit;")
+		_, err := fb.SQL(t.Context(), database, "alter database end backup; commit; alter database begin backup; commit;")
 		require.NoError(t, err)
 		r = fbvaultEnv(t, env, "backup", "--db", database)
 		assert.Equal(t, 1, r.code)

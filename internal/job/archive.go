@@ -13,7 +13,7 @@ import (
 
 // archive makes the backup b by copying the file of the database, locked, to
 // the repository.
-func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Firebird, b repo.Backup) (_ repo.Backup, err error) {
+func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Source, b repo.Backup) (_ repo.Backup, err error) {
 	database, err := fb.Database(ctx, b.Database)
 	if err != nil {
 		return b, err
@@ -86,7 +86,7 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 
 // unlockLeft unlocks a database that an archive backup left locked because it
 // was killed.
-func unlockLeft(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, fb Firebird, name string) error {
+func unlockLeft(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, fb Unlocker, name string) error {
 	guid, marked, err := repository.Locked(cfg.Stanza, name)
 	if err != nil || !marked {
 		return err
@@ -112,7 +112,7 @@ func unlockLeft(ctx context.Context, logger *slog.Logger, cfg *config.Config, re
 }
 
 // hasGUID tells whether the file of a database has the GUID of a lock.
-func hasGUID(ctx context.Context, fb Firebird, database firebird.Database, guid string) (_ bool, err error) {
+func hasGUID(ctx context.Context, fb Unlocker, database firebird.Database, guid string) (_ bool, err error) {
 	file, err := fb.OpenDatabase(ctx, database)
 	if err != nil {
 		return false, err

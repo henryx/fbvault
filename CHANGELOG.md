@@ -11,7 +11,7 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 - The command `agent` runs on the machine of a Firebird server, for the machine of the repository to back it up without a shared
   folder. They authenticate each other with TLS certificates and a `stanza-key`; the other settings are `agent-*`, `tls-agent-*`
-  and `allow-restore`. It is not complete yet: only `stanza-create` and `info` work through an agent.
+  and `allow-restore`. It is not complete yet: `restore` doesn't work through an agent.
 
 ### Changed
 

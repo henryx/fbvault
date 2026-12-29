@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
 	"fbvault/internal/config"
@@ -35,6 +36,11 @@ type Client struct {
 	address string // host:port
 	stanza  string
 	key     config.Secret
+	// How the agent compresses the data that it sends.
+	compressType string
+
+	mu    sync.Mutex        // protects locks
+	locks map[string]func() // by database: ends the request that keeps it locked
 }
 
 // NewClient returns a client of the agent of the stanza of cfg, which must have
@@ -67,6 +73,9 @@ func NewClient(cfg *config.Config) (*Client, error) {
 		address: net.JoinHostPort(cfg.Agent.Address, strconv.Itoa(cfg.Agent.Port)),
 		stanza:  cfg.Stanza,
 		key:     cfg.StanzaKey,
+
+		compressType: cfg.CompressType,
+		locks:        make(map[string]func()),
 	}, nil
 }
 
@@ -97,15 +106,115 @@ func (c *Client) Version(ctx context.Context) (version string, err error) {
 // Check checks that the server and the agent can use each other's files in the
 // spool folder.
 func (c *Client) Check(ctx context.Context) error {
-	var nothing any
-	return c.call(ctx, http.MethodPost, spoolPath, &nothing)
+	return c.post(ctx, spoolPath)
 }
 
 // History returns the runs of nbackup that Firebird recorded in a database.
 func (c *Client) History(ctx context.Context, database string) (history []firebird.HistoryEntry, err error) {
-	query := url.Values{databaseParameter: {database}}
-	err = c.call(ctx, http.MethodGet, historyPath+"?"+query.Encode(), &history)
+	err = c.call(ctx, http.MethodGet, onDatabase(historyPath, database), &history)
 	return history, err
+}
+
+// onDatabase returns the path of a request with a database, and with other
+// parameters, each a name and a value.
+func onDatabase(path, database string, parameters ...string) string {
+	query := url.Values{databaseParameter: {database}}
+	for i := 0; i+1 < len(parameters); i += 2 {
+		query.Set(parameters[i], parameters[i+1])
+	}
+	return path + "?" + query.Encode()
+}
+
+// post sends a request whose answer is nothing.
+func (c *Client) post(ctx context.Context, path string) error {
+	var nothing any
+	return c.call(ctx, http.MethodPost, path, &nothing)
+}
+
+// Clean deletes the files that a killed agent left in the spool folder.
+func (c *Client) Clean(ctx context.Context) error { return c.post(ctx, cleanPath) }
+
+// Backup makes a backup of a level of a database, and returns its data, which
+// arrives as it is read. The agent deletes its file.
+func (c *Client) Backup(ctx context.Context, database string, level int) (firebird.File, error) {
+	path := onDatabase(backupPath, database, levelParameter, strconv.Itoa(level), compressParameter, c.compressType)
+	return c.receiveFile(ctx, http.MethodPost, path, "the backup of "+database)
+}
+
+// Export makes a logical backup of a database, and returns its data as Backup
+// does.
+func (c *Client) Export(ctx context.Context, database string) (firebird.File, error) {
+	path := onDatabase(exportPath, database, compressParameter, c.compressType)
+	return c.receiveFile(ctx, http.MethodPost, path, "the backup of "+database)
+}
+
+// receiveFile is receive with an interface, which is nil after an error.
+func (c *Client) receiveFile(ctx context.Context, method, path, name string) (firebird.File, error) {
+	t, err := c.receive(ctx, method, path, name)
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// Database describes a database.
+func (c *Client) Database(ctx context.Context, database string) (d firebird.Database, err error) {
+	err = c.call(ctx, http.MethodGet, onDatabase(databasePath, database), &d)
+	return d, err
+}
+
+// OpenDatabase checks that the agent can read the file of a database, which it
+// then returns. Its data arrives as it is read, and only while LockDatabase
+// keeps the database locked.
+func (c *Client) OpenDatabase(ctx context.Context, database firebird.Database) (firebird.File, error) {
+	var name string
+	if err := c.call(ctx, http.MethodGet, onDatabase(namePath, database.Name), &name); err != nil {
+		return nil, err
+	}
+	return &remoteDatabase{
+		name: name,
+		header: func() (h firebird.BackupHeader, err error) {
+			err = c.call(ctx, http.MethodGet, onDatabase(headerPath, database.Name), &h)
+			return h, err
+		},
+		open: func() (*transfer, error) {
+			return c.receive(ctx, http.MethodGet, onDatabase(dataPath, database.Name, compressParameter, c.compressType), name)
+		},
+	}, nil
+}
+
+// LockDatabase locks a database until UnlockDatabase. If this process ends, or
+// the agent can't reach it any more, the agent unlocks the database.
+func (c *Client) LockDatabase(ctx context.Context, database string) error {
+	// The request must outlive this call, but not its context while it waits.
+	lockCtx, end := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, end)
+	response, err := c.do(lockCtx, http.MethodPost, onDatabase(lockPath, database), nil) //nolint:bodyclose // UnlockDatabase closes it
+	stop()
+	if err != nil {
+		end()
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.locks[database] = func() {
+		end()
+		_ = response.Body.Close() // it has no data
+	}
+	return nil
+}
+
+// UnlockDatabase unlocks a database, also one that a killed command left
+// locked. If it fails, the agent tries again.
+func (c *Client) UnlockDatabase(ctx context.Context, database string) error {
+	err := c.post(ctx, onDatabase(unlockPath, database))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if end, ok := c.locks[database]; ok {
+		end()
+		delete(c.locks, database)
+	}
+	return err
 }
 
 // call sends a request and reads its answer. It waits as long as the agent is
@@ -172,7 +281,7 @@ func checkAnswer(response *http.Response) error {
 	if err != nil || failed.Error == "" {
 		return fmt.Errorf("it answered %s", response.Status)
 	}
-	return errors.New(failed.Error)
+	return remoteError{failed}
 }
 
 func (c *Client) wrap(err error) error {
