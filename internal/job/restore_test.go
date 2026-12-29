@@ -43,12 +43,12 @@ func TestRestore(t *testing.T) {
 	cfg.CompressType = "zst"
 	logger := slog.New(slog.DiscardHandler)
 	for _, backupType := range []string{repo.Full, repo.Diff} {
-		require.NoError(t, Backup(t.Context(), logger, cfg, fakeServer{backup: fakeBackup(guid1)}, "Sales", backupType))
+		require.NoError(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), "Sales", backupType))
 	}
 	backups := stored(t, cfg)
 	server := &restoreServer{}
 	run := func(id, target string) error {
-		err := Restore(t.Context(), logger, cfg, server, "Sales", id, target)
+		err := Restore(t.Context(), logger, cfg, onThisHost(cfg, server), "Sales", id, target)
 		left, readErr := os.ReadDir(cfg.SpoolLocalPath)
 		require.NoError(t, readErr)
 		assert.Empty(t, left, "the spool folder")
@@ -94,7 +94,7 @@ func TestRestoreIncomplete(t *testing.T) {
 	_, err := repo.New(cfg.RepoPath).Add(t.Context(), cfg.Stanza, b, "none", bytes.NewReader(data))
 	require.NoError(t, err)
 	server := &restoreServer{}
-	err = Restore(t.Context(), slog.New(slog.DiscardHandler), cfg, server, "Sales", "", "")
+	err = Restore(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, server), "Sales", "", "")
 	require.ErrorIs(t, err, errMoreFiles)
 	require.ErrorContains(t, err, b.ID)
 	assert.Empty(t, server.target, "it must not reach the server")
@@ -103,7 +103,7 @@ func TestRestoreIncomplete(t *testing.T) {
 	assert.Empty(t, left)
 
 	server.backup = func(file string, _ int) error { return os.WriteFile(file, data, 0o600) }
-	err = Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, server, "Sales", repo.Full)
+	err = Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, server), "Sales", repo.Full)
 	require.ErrorIs(t, err, errMoreFiles)
 	assert.Len(t, stored(t, cfg), 1)
 }
@@ -111,8 +111,8 @@ func TestRestoreIncomplete(t *testing.T) {
 func TestRestoreWithoutBackup(t *testing.T) {
 	cfg := testConfig(t)
 	logger := slog.New(slog.DiscardHandler)
-	require.ErrorContains(t, Restore(t.Context(), logger, cfg, fakeServer{}, "Sales", "", ""), "stanza-create")
+	require.ErrorContains(t, Restore(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{}), "Sales", "", ""), "stanza-create")
 	require.NoError(t, repo.New(cfg.RepoPath).CreateStanza("fb01"))
-	require.ErrorContains(t, Restore(t.Context(), logger, cfg, fakeServer{}, "Sales", "", ""), "no backup of Sales")
+	require.ErrorContains(t, Restore(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{}), "Sales", "", ""), "no backup of Sales")
 	assert.ErrorContains(t, ListFiles(cfg, &bytes.Buffer{}, "Sales", ""), "no backup of Sales")
 }

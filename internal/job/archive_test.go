@@ -76,7 +76,7 @@ func TestArchive(t *testing.T) {
 	var logs bytes.Buffer
 	run := func(ctx context.Context) error {
 		logs.Reset()
-		return Backup(ctx, slog.New(slog.NewTextHandler(&logs, nil)), cfg, server, "Sales", repo.Full)
+		return Backup(ctx, slog.New(slog.NewTextHandler(&logs, nil)), cfg, onThisHost(cfg, server), "Sales", repo.Full)
 	}
 	marked := func() bool {
 		t.Helper()
@@ -139,7 +139,8 @@ func TestArchiveCancelledEarly(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	server.onState = cancel
 	server.onLock = func() { t.Error("it must not lock the database") }
-	err := Backup(ctx, slog.New(slog.DiscardHandler), archiveConfig(t), server, "Sales", repo.Full)
+	cfg := archiveConfig(t)
+	err := Backup(ctx, slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, server), "Sales", repo.Full)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -151,32 +152,15 @@ func TestArchiveUnreadable(t *testing.T) {
 	server := newArchiveServer(t)
 	server.onLock = func() { t.Error("it must not lock the database") }
 	require.NoError(t, os.Chmod(server.path, 0))
-	err := Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, server, "Sales", repo.Full)
+	err := Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, server), "Sales", repo.Full)
 	require.ErrorContains(t, err, "setfacl")
 	assert.ErrorContains(t, err, filepath.Dir(server.path))
-}
-
-func TestLocalDataPath(t *testing.T) {
-	tests := []struct{ data, local, server, want string }{
-		{"", "", "/srv/a.fdb", "/srv/a.fdb"},
-		{"/srv/data", "/mnt", "/srv/data/x/a.fdb", "/mnt/x/a.fdb"},
-		{"/srv/data/", "/mnt/", "/srv/data/a.fdb", "/mnt/a.fdb"},
-		{"/", "/mnt", "/srv/a.fdb", "/mnt/srv/a.fdb"},
-		{`C:\data`, "/mnt", `C:\data\x\a.fdb`, "/mnt/x/a.fdb"},
-		{"/srv/data", "/mnt", "/srv/database/a.fdb", ""},
-		{"/srv/data", "/mnt", "/other/a.fdb", ""},
-	}
-	for _, tt := range tests {
-		got, err := localDataPath(&config.Config{DataPath: tt.data, DataLocalPath: tt.local}, tt.server)
-		assert.Equal(t, tt.want, got)
-		assert.Equal(t, tt.want == "", err != nil, tt.server)
-	}
 }
 
 func TestLogical(t *testing.T) {
 	cfg := backupConfig(t)
 	cfg.Mode = repo.Logical
-	require.NoError(t, Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, fakeServer{}, "Sales", repo.Full))
+	require.NoError(t, Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{}), "Sales", repo.Full))
 	backups := stored(t, cfg)
 	require.Len(t, backups, 1)
 	assert.Equal(t, repo.Logical, backups[0].Mode)
@@ -187,6 +171,6 @@ func TestLogical(t *testing.T) {
 
 	// It is not the full backup that a differential one needs.
 	cfg.Mode = repo.Physical
-	require.NoError(t, Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, fakeServer{backup: fakeBackup(guid1)}, "Sales", repo.Diff))
+	require.NoError(t, Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), "Sales", repo.Diff))
 	assert.Equal(t, repo.Full, stored(t, cfg)[1].Type)
 }

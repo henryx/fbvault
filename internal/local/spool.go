@@ -1,18 +1,19 @@
-package job
+package local
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"fbvault/internal/config"
+	"fbvault/internal/firebird"
 )
 
 // spool is the folder that the Firebird server and FBVault share.
@@ -76,7 +77,7 @@ func (s spool) check(ctx context.Context, server Server) (err error) {
 	defer func() { err = errors.Join(err, s.remove(backup), s.remove(database)) }()
 
 	//nolint:gosec // the server, another user, may read it as a member of the group
-	if err := os.WriteFile(s.localPath(backup), checkPage(token), 0o660); err != nil {
+	if err := os.WriteFile(s.localPath(backup), firebird.SmallestBackup(token), 0o660); err != nil {
 		return fmt.Errorf("write to the spool folder (spool-local-path): %w", err)
 	}
 	if err := server.Restore(ctx, s.serverPath(database), s.serverPath(backup)); err != nil {
@@ -93,33 +94,23 @@ func (s spool) check(ctx context.Context, server Server) (err error) {
 	return nil
 }
 
-// checkPage returns the smallest level 0 backup that nbackup restores: the
-// header page of a database, with only the fields nbackup reads. It ends with
-// token. The backup GUID is the entry of type 7 in the variable part of the
-// page, which starts at 132 in Firebird 3 and at 128 in later versions; an
-// entry of 4 bytes that nbackup skips makes one page right for both.
-func checkPage(token string) []byte {
-	const (
-		pageSize     = 4096
-		typeHeader   = 1      // pag_header
-		stateStalled = 4      // the high byte of hdr_nbak_stalled: a copy made by nbackup
-		odsVersion   = 0x800c // ODS 12, of Firebird 3
-		entryGUID    = 7      // HDR_backup_guid
-		entrySkipped = 0xff
-		guidSize     = 16
-		entries      = 128
-		guidEntry    = entries + 4
-		endOfEntries = guidEntry + 2 + guidSize
-	)
-	page := make([]byte, pageSize)
-	page[0] = typeHeader
-	binary.LittleEndian.PutUint16(page[16:], pageSize)
-	binary.LittleEndian.PutUint16(page[18:], odsVersion)
-	page[43] = stateStalled
-	binary.LittleEndian.PutUint16(page[66:], endOfEntries)
-	page[entries], page[entries+1] = entrySkipped, 2
-	page[guidEntry], page[guidEntry+1] = entryGUID, guidSize
-	copy(page[guidEntry+2:endOfEntries], token)
-	copy(page[pageSize-len(token):], token)
-	return page
+// clean deletes the files that a command of the stanza left in the spool folder
+// because it was killed. The caller must have the lock of the stanza.
+func (s spool) clean(logger *slog.Logger) error {
+	entries, err := os.ReadDir(s.local)
+	if err != nil {
+		return fmt.Errorf("read the spool folder (spool-local-path): %w", err)
+	}
+	for _, entry := range entries {
+		token, ok := strings.CutPrefix(entry.Name(), s.prefix)
+		// The name of another stanza may start with that of this one.
+		if !ok || strings.Contains(token, "-") {
+			continue
+		}
+		logger.Warn("deleting a file left in the spool folder", "file", entry.Name())
+		if err := s.remove(entry.Name()); err != nil {
+			return err
+		}
+	}
+	return nil
 }

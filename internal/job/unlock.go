@@ -25,7 +25,7 @@ const (
 // Unlock frees a stanza. If a command has its lock, it fails; with force it ends
 // that command, which must run on this host, and kills it if it still runs after
 // timeout. Then it unlocks the databases that killed archive backups left locked.
-func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, server Server, force bool, timeout time.Duration) (err error) {
+func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Firebird, force bool, timeout time.Duration) (err error) {
 	repository := repo.New(cfg.RepoPath)
 	if err := requireStanza(cfg, repository); err != nil {
 		return err
@@ -51,7 +51,7 @@ func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(failed, fmt.Errorf("unlock the databases: %w", err))...)
 		}
-		if err := unlockLeft(ctx, logger, cfg, repository, server, database); err != nil {
+		if err := unlockLeft(ctx, logger, cfg, repository, fb, database); err != nil {
 			failed = append(failed, fmt.Errorf("unlock the database %s: %w", database, err))
 		}
 	}

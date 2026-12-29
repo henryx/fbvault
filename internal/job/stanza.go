@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,26 +16,46 @@ import (
 	"fbvault/internal/repo"
 )
 
-// Server is what the jobs need of a Firebird server. The paths are those of the
-// server.
-type Server interface {
+// Firebird is what the jobs need of the Firebird side of a stanza: the server,
+// the spool folder and the files of the databases, which may be on another
+// host. The errors for which firebird.Refused is true, and firebird.ErrNoBase,
+// must stay so.
+type Firebird interface {
+	HistoryServer
 	Version(ctx context.Context) (string, error)
-	// Backup makes a backup of a level of a database in a new file.
-	Backup(ctx context.Context, database, file string, level int) error
-	Restore(ctx context.Context, database string, backups ...string) error
-	// Export makes a logical backup of a database in a new file, and Import
-	// restores it.
-	Export(ctx context.Context, database, file string) error
-	Import(ctx context.Context, database, file string) error
-	// Database describes a database. While it is locked its file doesn't change.
+	// Check checks that the server and FBVault can exchange files, and Clean
+	// deletes those that a killed command left.
+	Check(ctx context.Context) error
+	Clean(ctx context.Context) error
+
+	// Backup makes a backup of a level of a database, and Export a logical one.
+	// Closing the file deletes it.
+	Backup(ctx context.Context, database string, level int) (firebird.File, error)
+	Export(ctx context.Context, database string) (firebird.File, error)
+
+	// Receive stores a backup whose data write writes, and returns a name for
+	// the methods below. If write fails, it stores nothing.
+	Receive(ctx context.Context, logical bool, write func(io.Writer) error) (name string, err error)
+	Header(ctx context.Context, name string) (firebird.BackupHeader, error)
+	// Restore restores a database from a chain of backups, the full one first,
+	// and Import from a logical one.
+	Restore(ctx context.Context, database string, names ...string) error
+	Import(ctx context.Context, database, name string) error
+	Discard(ctx context.Context, name string) error
+
+	// Database describes a database, and OpenDatabase opens its file, which
+	// doesn't change while the database is locked. The path in the description
+	// must be one that Database returned: over a network, check it.
 	Database(ctx context.Context, database string) (firebird.Database, error)
+	OpenDatabase(ctx context.Context, database firebird.Database) (firebird.File, error)
+	// LockDatabase and UnlockDatabase fail if the server stops answering.
 	LockDatabase(ctx context.Context, database string) error
 	UnlockDatabase(ctx context.Context, database string) error
 }
 
 // CreateStanza checks the server and the spool folder of a stanza, then creates
 // its folders in the repository. If they exist it keeps the backups they have.
-func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, server Server) (err error) {
+func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Firebird) (err error) {
 	repository := repo.New(cfg.RepoPath)
 	held, err := lockStanza(logger, cfg, repository, "stanza-create")
 	if err != nil {
@@ -42,12 +63,12 @@ func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, 
 	}
 	defer func() { err = errors.Join(err, held.Release()) }()
 
-	version, err := server.Version(ctx)
+	version, err := fb.Version(ctx)
 	if err != nil {
 		return err
 	}
 	logger.Debug("connected to the server", "version", version)
-	if err := newSpool(cfg).check(ctx, server); err != nil {
+	if err := fb.Check(ctx); err != nil {
 		return err
 	}
 	if err := repository.CreateStanza(cfg.Stanza); err != nil {

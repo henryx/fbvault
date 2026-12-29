@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"fbvault/internal/config"
@@ -20,7 +18,7 @@ import (
 // or for a physical backup also repo.Diff or repo.Incr; without a full backup,
 // these become full. With the setting repo-expire-auto, the old backups of the
 // database then expire.
-func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server Server, database, backupType string) (err error) {
+func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Firebird, database, backupType string) (err error) {
 	if cfg.ExpireAuto && cfg.RetentionFull == 0 {
 		return fmt.Errorf("%w: repo-retention-full, which repo-expire-auto needs", config.ErrMissing)
 	}
@@ -39,7 +37,7 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 	}
 	var id string
 	err = track(ctx, logger, cfg, repository, "backup", database, func(ctx context.Context, t *tracker) error {
-		id, err = backup(ctx, t, cfg, repository, server, database, backupType)
+		id, err = backup(ctx, t, cfg, repository, fb, database, backupType)
 		return err
 	})
 	if err != nil || !cfg.ExpireAuto {
@@ -54,7 +52,7 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, server
 }
 
 // backup makes a backup and returns its ID.
-func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, server Server, database, backupType string) (id string, err error) {
+func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Firebird, database, backupType string) (id string, err error) {
 	logger := t.logger
 	// A damaged one must not prevent new ones: the server chooses the base, and
 	// store checks that it is one of the others.
@@ -77,14 +75,14 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	if err := t.step("connecting to the server"); err != nil {
 		return "", err
 	}
-	version, err := server.Version(ctx)
+	version, err := fb.Version(ctx)
 	if err != nil {
 		return "", err
 	}
-	if err := newSpool(cfg).clean(logger); err != nil {
+	if err := fb.Clean(ctx); err != nil {
 		return "", err
 	}
-	if err := unlockLeft(ctx, t.logger, cfg, repository, server, database); err != nil {
+	if err := unlockLeft(ctx, t.logger, cfg, repository, fb, database); err != nil {
 		return "", err
 	}
 	start, err := startTime(ctx, backups)
@@ -95,9 +93,9 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 
 	logger.Info("backup started", "database", database, "mode", b.Mode, "type", b.Type)
 	if b.Mode == repo.Archive {
-		b, err = archive(ctx, t, cfg, repository, server, b)
+		b, err = archive(ctx, t, cfg, repository, fb, b)
 	} else {
-		b, err = backupToSpool(ctx, t, cfg, repository, server, b, base)
+		b, err = backupToSpool(ctx, t, cfg, repository, fb, b, base)
 	}
 	if err != nil {
 		return "", err
@@ -109,17 +107,15 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 
 // backupToSpool makes the backup b, physical or logical: the server writes it to
 // the spool folder.
-func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, server Server, b repo.Backup, base base) (_ repo.Backup, err error) {
-	shared := newSpool(cfg)
-	name := shared.newName(spoolExtension(b))
-	defer func() { err = errors.Join(err, shared.remove(name)) }()
+func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Firebird, b repo.Backup, base base) (_ repo.Backup, err error) {
 	if err := t.step("the server is making the backup"); err != nil {
 		return b, err
 	}
+	var file firebird.File
 	if b.Mode == repo.Logical {
-		err = server.Export(ctx, b.Database, shared.serverPath(name))
+		file, err = fb.Export(ctx, b.Database)
 	} else {
-		err = server.Backup(ctx, b.Database, shared.serverPath(name), base.level)
+		file, err = fb.Backup(ctx, b.Database, base.level)
 	}
 	if errors.Is(err, firebird.ErrNoBase) {
 		return b, fmt.Errorf("%w: %w", base.err, err)
@@ -127,19 +123,11 @@ func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, reposito
 	if err != nil {
 		return b, err
 	}
+	defer func() { err = errors.Join(err, file.Close()) }()
 	if err := t.step("storing the backup in the repository"); err != nil {
 		return b, err
 	}
-	return store(ctx, cfg, repository, b, base, shared, name)
-}
-
-// spoolExtension returns the extension of a backup in the spool folder. The
-// server restores an archive backup with nbackup, as a physical one.
-func spoolExtension(b repo.Backup) string {
-	if b.Mode == repo.Logical {
-		return ".fbk"
-	}
-	return ".nbk"
+	return store(ctx, cfg, repository, b, base, file)
 }
 
 // base tells what a new backup is based on.
@@ -193,19 +181,13 @@ func moreFilesError(database string) error {
 	return fmt.Errorf("the database %s has %w: back it up with --mode logical", database, errMoreFiles)
 }
 
-// store stores the file name of the spool folder, which the server made for the
-// backup b.
-func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b repo.Backup, base base, shared spool, name string) (_ repo.Backup, err error) {
-	file, err := os.Open(shared.localPath(name)) //nolint:gosec // in the spool folder
-	if err != nil {
-		return b, shared.readError("the backup", err)
-	}
-	defer func() { err = errors.Join(err, file.Close()) }()
+// store stores the file that the server made for the backup b.
+func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b repo.Backup, base base, file firebird.File) (repo.Backup, error) {
 	if b.Mode == repo.Logical {
 		b.ID = repo.NewID(b.Mode, b.Type, b.Start, "")
 		return repository.Add(ctx, cfg.Stanza, b, cfg.CompressType, file)
 	}
-	header, err := firebird.ReadBackupHeader(file)
+	header, err := file.Header()
 	if err != nil {
 		return b, fmt.Errorf("the backup that the server made: %w", err)
 	}
@@ -257,25 +239,4 @@ func startTime(ctx context.Context, backups []repo.Backup) (time.Time, error) {
 		case <-time.After(start.Add(time.Second).Sub(now)):
 		}
 	}
-}
-
-// clean deletes the files that a command of the stanza left in the spool folder
-// because it was killed. The caller must have the lock of the stanza.
-func (s spool) clean(logger *slog.Logger) error {
-	entries, err := os.ReadDir(s.local)
-	if err != nil {
-		return fmt.Errorf("read the spool folder (spool-local-path): %w", err)
-	}
-	for _, entry := range entries {
-		token, ok := strings.CutPrefix(entry.Name(), s.prefix)
-		// The name of another stanza may start with that of this one.
-		if !ok || strings.Contains(token, "-") {
-			continue
-		}
-		logger.Warn("deleting a file left in the spool folder", "file", entry.Name())
-		if err := s.remove(entry.Name()); err != nil {
-			return err
-		}
-	}
-	return nil
 }

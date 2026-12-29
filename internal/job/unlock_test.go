@@ -42,14 +42,14 @@ func TestUnlockRefuses(t *testing.T) {
 				require.NoError(t, held.SetOwner(tt.owner))
 			}
 			for _, force := range []bool{false, true} {
-				err := Unlock(t.Context(), slog.New(slog.DiscardHandler), cfg, fakeServer{}, force, 0)
+				err := Unlock(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{}), force, 0)
 				require.ErrorIs(t, err, lock.ErrLocked)
 				if force {
 					require.ErrorContains(t, err, tt.want)
 				}
 			}
 			require.NoError(t, held.Release())
-			require.NoError(t, Unlock(t.Context(), slog.New(slog.DiscardHandler), cfg, fakeServer{}, false, 0))
+			require.NoError(t, Unlock(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{}), false, 0))
 		})
 	}
 	assert.NoError(t, other.Process.Signal(syscall.Signal(0)), "it still runs")
@@ -61,7 +61,7 @@ func TestUnlockDatabases(t *testing.T) {
 	server := newArchiveServer(t)
 	server.unlockErr = errors.New("connection lost")
 	for _, database := range []string{"Sales", "/data/a b.fdb"} {
-		require.Error(t, Backup(t.Context(), logger, cfg, server, database, repo.Full))
+		require.Error(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, server), database, repo.Full))
 		server.locked = false
 	}
 	server.locked = true
@@ -72,11 +72,11 @@ func TestUnlockDatabases(t *testing.T) {
 		return databases
 	}
 	assert.ElementsMatch(t, []string{"Sales", "/data/a b.fdb"}, marked())
-	require.ErrorContains(t, Unlock(t.Context(), logger, cfg, server, false, 0), "connection lost")
+	require.ErrorContains(t, Unlock(t.Context(), logger, cfg, onThisHost(cfg, server), false, 0), "connection lost")
 	assert.Len(t, marked(), 2)
 
 	server.unlockErr = nil
-	require.NoError(t, Unlock(t.Context(), logger, cfg, server, false, 0))
+	require.NoError(t, Unlock(t.Context(), logger, cfg, onThisHost(cfg, server), false, 0))
 	assert.Empty(t, marked())
 	assert.False(t, server.locked)
 }

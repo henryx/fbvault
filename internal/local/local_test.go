@@ -1,0 +1,123 @@
+package local
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"fbvault/internal/config"
+	"fbvault/internal/firebird"
+)
+
+const token = "0123456789abcdef"
+
+// fakeServer sees the spool folder at /server, and the tests at local.
+type fakeServer struct {
+	Server
+	local    string
+	err      error
+	restored []string
+}
+
+func (s *fakeServer) Backup(_ context.Context, _, file string, _ int) error {
+	path := filepath.Join(s.local, filepath.Base(file))
+	return errors.Join(os.WriteFile(path, firebird.SmallestBackup(token), 0o600), s.err)
+}
+
+func (s *fakeServer) Restore(_ context.Context, _ string, backups ...string) error {
+	s.restored = backups
+	return s.err
+}
+
+func newFirebird(t *testing.T) (*Firebird, *fakeServer) {
+	t.Helper()
+	server := &fakeServer{local: t.TempDir()}
+	cfg := &config.Config{Stanza: "fb01", SpoolPath: "/server", SpoolLocalPath: server.local}
+	return New(slog.New(slog.DiscardHandler), cfg, server), server
+}
+
+func assertEmpty(t *testing.T, folder string) {
+	t.Helper()
+	left, err := os.ReadDir(folder)
+	require.NoError(t, err)
+	assert.Empty(t, left)
+}
+
+func TestBackup(t *testing.T) {
+	fb, server := newFirebird(t)
+	file, err := fb.Backup(t.Context(), "Sales", 0)
+	require.NoError(t, err)
+	header, err := file.Header()
+	require.NoError(t, err)
+	assert.NotEmpty(t, header.GUID)
+	data, err := io.ReadAll(file)
+	require.NoError(t, err)
+	assert.Equal(t, firebird.SmallestBackup(token), data, "from the start, also after Header")
+	require.NoError(t, file.Close())
+	assertEmpty(t, server.local)
+
+	server.err = errors.New("disk full")
+	_, err = fb.Backup(t.Context(), "Sales", 0)
+	require.ErrorIs(t, err, server.err)
+	assertEmpty(t, server.local)
+}
+
+func TestReceiveAndRestore(t *testing.T) {
+	fb, server := newFirebird(t)
+	name, err := fb.Receive(t.Context(), false, func(w io.Writer) error {
+		_, err := w.Write(firebird.SmallestBackup(token))
+		return err
+	})
+	require.NoError(t, err)
+	header, err := fb.Header(t.Context(), name)
+	require.NoError(t, err)
+	assert.NotEmpty(t, header.GUID)
+	require.NoError(t, fb.Restore(t.Context(), "Sales", name))
+	assert.Equal(t, []string{"/server/" + name}, server.restored)
+	require.NoError(t, fb.Discard(t.Context(), name))
+	assertEmpty(t, server.local)
+
+	damaged := errors.New("damaged")
+	_, err = fb.Receive(t.Context(), false, func(w io.Writer) error {
+		_, err := w.Write([]byte("part"))
+		return errors.Join(err, damaged)
+	})
+	require.ErrorIs(t, err, damaged)
+	assertEmpty(t, server.local)
+}
+
+func TestLocalDataPath(t *testing.T) {
+	tests := []struct{ data, local, server, want string }{
+		{"", "", "/srv/a.fdb", "/srv/a.fdb"},
+		{"/srv/data", "/mnt", "/srv/data/x/a.fdb", "/mnt/x/a.fdb"},
+		{"/srv/data/", "/mnt/", "/srv/data/a.fdb", "/mnt/a.fdb"},
+		{"/", "/mnt", "/srv/a.fdb", "/mnt/srv/a.fdb"},
+		{`C:\data`, "/mnt", `C:\data\x\a.fdb`, "/mnt/x/a.fdb"},
+		{"/srv/data", "/mnt", "/srv/database/a.fdb", ""},
+		{"/srv/data", "/mnt", "/other/a.fdb", ""},
+	}
+	for _, tt := range tests {
+		got, err := localDataPath(&config.Config{DataPath: tt.data, DataLocalPath: tt.local}, tt.server)
+		assert.Equal(t, tt.want, got)
+		assert.Equal(t, tt.want == "", err != nil, tt.server)
+	}
+}
+
+func TestServerPath(t *testing.T) {
+	for folder, want := range map[string]string{
+		"/srv/spool":  "/srv/spool/a.nbk",
+		"/srv/spool/": "/srv/spool/a.nbk",
+		`D:\spool`:    `D:\spool\a.nbk`,
+		`D:\spool\`:   `D:\spool\a.nbk`,
+		"D:/spool":    "D:/spool/a.nbk",
+	} {
+		assert.Equal(t, want, spool{server: folder}.serverPath("a.nbk"))
+	}
+}

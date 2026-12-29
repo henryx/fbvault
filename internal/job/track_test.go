@@ -45,7 +45,7 @@ func TestCancel(t *testing.T) {
 	server := slowServer{started: make(chan struct{})}
 	result := make(chan error, 1)
 	// It ends when Cancel cancels the backup.
-	go func() { result <- Backup(t.Context(), logger, cfg, server, "Sales", repo.Full) }()
+	go func() { result <- Backup(t.Context(), logger, cfg, onThisHost(cfg, server), "Sales", repo.Full) }()
 	<-server.started
 	j := lastJob(t, cfg)
 	assert.Equal(t, repo.Running, j.State)
@@ -70,7 +70,7 @@ func TestStatus(t *testing.T) {
 
 	cfg = backupConfig(t)
 	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, Backup(t.Context(), logger, cfg, fakeServer{backup: fakeBackup(guid1)}, "Sales", repo.Full))
+	require.NoError(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), "Sales", repo.Full))
 	id := stored(t, cfg)[0].ID
 	j := lastJob(t, cfg)
 	assert.Equal(t, repo.Completed, j.State)
@@ -79,7 +79,7 @@ func TestStatus(t *testing.T) {
 	assert.Equal(t, id, *j.Backup)
 
 	server := &restoreServer{err: errors.New("file exists")}
-	require.Error(t, Restore(t.Context(), logger, cfg, server, "Sales", "", ""))
+	require.Error(t, Restore(t.Context(), logger, cfg, onThisHost(cfg, server), "Sales", "", ""))
 	j = lastJob(t, cfg)
 	assert.Equal(t, "restore", j.Command)
 	assert.Equal(t, repo.Failed, j.State)

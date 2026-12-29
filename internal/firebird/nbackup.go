@@ -21,6 +21,17 @@ type BackupHeader struct {
 	Locked bool
 }
 
+// File is an open file of the Firebird side of a stanza: a backup that the
+// server made, or a database.
+type File interface {
+	// Name returns the path of the file, for errors.
+	Name() string
+	// Header reads the header of a backup of nbackup, or of a database. It
+	// doesn't change what Read returns.
+	Header() (BackupHeader, error)
+	io.ReadCloser
+}
+
 var errHeader = errors.New("not a file of nbackup")
 
 // ReadBackupHeader reads the header of a file made by nbackup.
@@ -101,4 +112,35 @@ func readDatabaseHeader(page []byte) (BackupHeader, error) {
 func formatGUID(b []byte) string {
 	return fmt.Sprintf("{%08X-%04X-%04X-%X-%X}", binary.LittleEndian.Uint32(b),
 		binary.LittleEndian.Uint16(b[4:]), binary.LittleEndian.Uint16(b[6:]), b[8:10], b[10:16])
+}
+
+// SmallestBackup returns the smallest level 0 backup that nbackup restores: the
+// header page of a database, with only the fields nbackup reads. It ends with
+// token. The backup GUID is the entry of type 7 in the variable part of the
+// page, which starts at 132 in Firebird 3 and at 128 in later versions; an
+// entry of 4 bytes that nbackup skips makes one page right for both.
+func SmallestBackup(token string) []byte {
+	const (
+		pageSize     = 4096
+		typeHeader   = 1      // pag_header
+		stateStalled = 4      // the high byte of hdr_nbak_stalled: a copy made by nbackup
+		odsVersion   = 0x800c // ODS 12, of Firebird 3
+		entryGUID    = 7      // HDR_backup_guid
+		entrySkipped = 0xff
+		guidSize     = 16
+		entries      = 128
+		guidEntry    = entries + 4
+		endOfEntries = guidEntry + 2 + guidSize
+	)
+	page := make([]byte, pageSize)
+	page[0] = typeHeader
+	binary.LittleEndian.PutUint16(page[16:], pageSize)
+	binary.LittleEndian.PutUint16(page[18:], odsVersion)
+	page[43] = stateStalled
+	binary.LittleEndian.PutUint16(page[66:], endOfEntries)
+	page[entries], page[entries+1] = entrySkipped, 2
+	page[guidEntry], page[guidEntry+1] = entryGUID, guidSize
+	copy(page[guidEntry+2:endOfEntries], token)
+	copy(page[pageSize-len(token):], token)
+	return page
 }

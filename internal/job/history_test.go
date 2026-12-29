@@ -35,7 +35,7 @@ func TestListAndHistory(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	// The folder of the path, %2F..., sorts before the alias as its name does.
 	for _, database := range []string{"Sales", "/data/a.fdb"} {
-		require.NoError(t, Backup(t.Context(), logger, cfg, fakeServer{backup: fakeBackup(guid1)}, database, repo.Full))
+		require.NoError(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), database, repo.Full))
 	}
 	backups, err = List(slog.New(slog.DiscardHandler), cfg, "")
 	require.NoError(t, err)

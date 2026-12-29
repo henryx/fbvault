@@ -13,9 +13,18 @@ import (
 
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
+	"fbvault/internal/local"
 	"fbvault/internal/lock"
 	"fbvault/internal/repo"
 )
+
+// onThisHost returns the Firebird side of a stanza with a fake server and the
+// real spool folder.
+func onThisHost(cfg *config.Config, server local.Server) Firebird {
+	return local.New(slog.New(slog.DiscardHandler), cfg, server)
+}
+
+func checkPage(token string) []byte { return firebird.SmallestBackup(token) }
 
 // fakeServer has the spool folder at the same path as the tests.
 type fakeServer struct {
@@ -42,6 +51,10 @@ func (fakeServer) Import(context.Context, string, string) error { return nil }
 
 func (fakeServer) Database(context.Context, string) (firebird.Database, error) {
 	return firebird.Database{}, nil
+}
+
+func (fakeServer) History(context.Context, string) ([]firebird.HistoryEntry, error) {
+	return nil, nil
 }
 
 func (fakeServer) LockDatabase(context.Context, string) error { return nil }
@@ -84,7 +97,7 @@ func TestCreateStanza(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := testConfig(t)
 			folder := filepath.Join(cfg.RepoPath, "backup", "fb01")
-			err := CreateStanza(t.Context(), slog.New(slog.DiscardHandler), cfg, tt.server)
+			err := CreateStanza(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, tt.server))
 			if tt.want == "" {
 				require.NoError(t, err)
 				assert.DirExists(t, folder)
@@ -110,18 +123,6 @@ func TestCreateStanzaLocked(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { assert.NoError(t, held.Release()) }()
 
-	err = CreateStanza(t.Context(), slog.New(slog.DiscardHandler), cfg, fakeServer{restore: copyBackup})
+	err = CreateStanza(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{restore: copyBackup}))
 	assert.ErrorIs(t, err, lock.ErrLocked)
-}
-
-func TestServerPath(t *testing.T) {
-	for folder, want := range map[string]string{
-		"/srv/spool":  "/srv/spool/a.nbk",
-		"/srv/spool/": "/srv/spool/a.nbk",
-		`D:\spool`:    `D:\spool\a.nbk`,
-		`D:\spool\`:   `D:\spool\a.nbk`,
-		"D:/spool":    "D:/spool/a.nbk",
-	} {
-		assert.Equal(t, want, spool{server: folder}.serverPath("a.nbk"))
-	}
 }

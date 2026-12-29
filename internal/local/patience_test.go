@@ -1,4 +1,4 @@
-package job
+package local
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 
 // moodyServer answers, or not, as answers tells at each time.
 type moodyServer struct {
-	fakeServer
+	Server
 	answers func() bool
 }
 

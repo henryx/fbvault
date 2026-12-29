@@ -14,6 +14,7 @@ import (
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
 	"fbvault/internal/job"
+	"fbvault/internal/local"
 	"fbvault/internal/repo"
 )
 
@@ -84,7 +85,7 @@ func (b *backupCmd) Run(ctx context.Context, parsed *kong.Context, logger *slog.
 		}
 		backupType = repo.Full
 	}
-	return job.Backup(ctx, logger, cfg, newServer(cfg), b.DB, backupType)
+	return job.Backup(ctx, logger, cfg, newFirebird(logger, cfg), b.DB, backupType)
 }
 
 type restoreCmd struct {
@@ -99,7 +100,7 @@ func (r *restoreCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.C
 	if r.ListFiles {
 		return job.ListFiles(cfg, stdout, r.DB, r.Set)
 	}
-	return job.Restore(ctx, logger, cfg, newServer(cfg), r.DB, r.Set, r.Target)
+	return job.Restore(ctx, logger, cfg, newFirebird(logger, cfg), r.DB, r.Set, r.Target)
 }
 
 type listCmd struct {
@@ -123,7 +124,7 @@ type infoCmd struct {
 
 // Run is called by kong.
 func (i *infoCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
-	history, err := job.History(ctx, logger, cfg, newServer(cfg), i.Database)
+	history, err := job.History(ctx, logger, cfg, newFirebird(logger, cfg), i.Database)
 	if err != nil {
 		return err
 	}
@@ -212,7 +213,7 @@ type stanzaCreateCmd struct{}
 
 // Run is called by kong.
 func (*stanzaCreateCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
-	return job.CreateStanza(ctx, logger, cfg, newServer(cfg))
+	return job.CreateStanza(ctx, logger, cfg, newFirebird(logger, cfg))
 }
 
 // unlockTimeout is how long stanza-unlock waits before it kills a command.
@@ -235,11 +236,11 @@ func (s *stanzaUnlockCmd) Run(ctx context.Context, logger *slog.Logger, cfg *con
 			return fmt.Errorf("%w: it must not be negative", errTimeout)
 		}
 	}
-	return job.Unlock(ctx, logger, cfg, newServer(cfg), s.Force, timeout)
+	return job.Unlock(ctx, logger, cfg, newFirebird(logger, cfg), s.Force, timeout)
 }
 
-func newServer(cfg *config.Config) *firebird.Server {
-	return firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword))
+func newFirebird(logger *slog.Logger, cfg *config.Config) *local.Firebird {
+	return local.New(logger, cfg, firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword)))
 }
 
 type versionCmd struct{}

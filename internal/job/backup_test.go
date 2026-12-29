@@ -59,7 +59,7 @@ func TestBackup(t *testing.T) {
 	var logs bytes.Buffer
 	run := func(backupType string, backup func(string, int) error) error {
 		logs.Reset()
-		err := Backup(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), cfg, fakeServer{backup: backup}, "Sales", backupType)
+		err := Backup(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), cfg, onThisHost(cfg, fakeServer{backup: backup}), "Sales", backupType)
 		left, readErr := os.ReadDir(cfg.SpoolLocalPath)
 		require.NoError(t, readErr)
 		assert.Empty(t, left, "the spool folder")
@@ -111,7 +111,7 @@ func TestBackupIncremental(t *testing.T) {
 		return os.WriteFile(file, data, 0o600)
 	}}
 	run := func(backupType string) error {
-		return Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, server, "Sales", backupType)
+		return Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, server), "Sales", backupType)
 	}
 	for _, backupType := range []string{repo.Incr, repo.Incr, repo.Incr, repo.Diff, repo.Incr} {
 		require.NoError(t, run(backupType))
@@ -140,8 +140,8 @@ func TestBackupIncremental(t *testing.T) {
 func TestBackupWithoutBase(t *testing.T) {
 	cfg := backupConfig(t)
 	logger := slog.New(slog.DiscardHandler)
-	require.NoError(t, Backup(t.Context(), logger, cfg, fakeServer{backup: fakeBackup(guid1)}, "Sales", repo.Full))
-	err := Backup(t.Context(), logger, cfg, fakeServer{backup: func(string, int) error { return firebird.ErrNoBase }}, "Sales", repo.Diff)
+	require.NoError(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), "Sales", repo.Full))
+	err := Backup(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{backup: func(string, int) error { return firebird.ErrNoBase }}), "Sales", repo.Diff)
 	require.ErrorIs(t, err, firebird.ErrNoBase)
 	require.ErrorContains(t, err, "--type full")
 	assert.Len(t, stored(t, cfg), 1)
@@ -152,9 +152,9 @@ func TestBackupUnreadable(t *testing.T) {
 		t.Skip("root can read every file")
 	}
 	cfg := backupConfig(t)
-	err := Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, fakeServer{backup: func(file string, _ int) error {
+	err := Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{backup: func(file string, _ int) error {
 		return os.WriteFile(file, nil, 0)
-	}}, "Sales", repo.Full)
+	}}), "Sales", repo.Full)
 	require.ErrorIs(t, err, fs.ErrPermission)
 	require.ErrorContains(t, err, "setfacl")
 	require.ErrorContains(t, err, cfg.SpoolLocalPath)
@@ -169,7 +169,7 @@ func TestBackupCleansSpool(t *testing.T) {
 	for _, name := range others {
 		require.NoError(t, os.WriteFile(filepath.Join(cfg.SpoolLocalPath, name), nil, 0o600))
 	}
-	require.NoError(t, Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, fakeServer{backup: fakeBackup(guid1)}, "Sales", repo.Full))
+	require.NoError(t, Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), "Sales", repo.Full))
 	assert.NoFileExists(t, left)
 	for _, name := range others {
 		assert.FileExists(t, filepath.Join(cfg.SpoolLocalPath, name))
@@ -177,7 +177,8 @@ func TestBackupCleansSpool(t *testing.T) {
 }
 
 func TestBackupWithoutStanza(t *testing.T) {
-	err := Backup(t.Context(), slog.New(slog.DiscardHandler), testConfig(t), fakeServer{}, "Sales", repo.Full)
+	cfg := testConfig(t)
+	err := Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{}), "Sales", repo.Full)
 	assert.ErrorContains(t, err, "stanza-create")
 }
 
@@ -187,11 +188,11 @@ func TestBackupExpireAuto(t *testing.T) {
 	_, _, full2 := addBackups(t, cfg, "Sales", "Other")
 	cfg.ExpireAuto = true
 	server := fakeServer{backup: fakeBackup(guid1)}
-	require.ErrorIs(t, Backup(t.Context(), logger, cfg, server, "Sales", repo.Full), config.ErrMissing)
+	require.ErrorIs(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, server), "Sales", repo.Full), config.ErrMissing)
 	assert.Len(t, listed(t, cfg, "Sales"), 3)
 
 	cfg.RetentionFull = 2
-	require.NoError(t, Backup(t.Context(), logger, cfg, server, "Sales", repo.Full))
+	require.NoError(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, server), "Sales", repo.Full))
 	left := listed(t, cfg, "Sales")
 	require.Len(t, left, 2)
 	assert.Equal(t, full2, left[0])

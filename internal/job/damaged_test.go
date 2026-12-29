@@ -36,10 +36,10 @@ func TestBackupWithDamaged(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	server := fakeServer{backup: fakeBackup(guid1)}
 
-	require.NoError(t, Backup(t.Context(), logger, cfg, server, "Sales", repo.Full))
+	require.NoError(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, server), "Sales", repo.Full))
 	assert.Contains(t, logs.String(), full2)
 	cfg.ExpireAuto, cfg.RetentionFull = true, 1
-	err := Backup(t.Context(), logger, cfg, server, "Sales", repo.Full)
+	err := Backup(t.Context(), logger, cfg, onThisHost(cfg, server), "Sales", repo.Full)
 	require.ErrorContains(t, err, "is stored")
 	require.ErrorContains(t, err, full2)
 	assert.Contains(t, listed(t, cfg, "Sales"), full1, "nothing expires")
