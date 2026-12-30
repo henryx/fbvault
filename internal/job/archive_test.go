@@ -157,6 +157,42 @@ func TestArchiveUnreadable(t *testing.T) {
 	assert.ErrorContains(t, err, filepath.Dir(server.path))
 }
 
+// headerFailure is a Source whose database files have a header that can't be
+// read.
+type headerFailure struct {
+	Source
+	err error
+}
+
+func (h headerFailure) OpenDatabase(ctx context.Context, database firebird.Database) (firebird.File, error) {
+	file, err := h.Source.OpenDatabase(ctx, database)
+	return unreadableHeader{file, h.err}, err
+}
+
+type unreadableHeader struct {
+	firebird.File
+	err error
+}
+
+func (u unreadableHeader) Header() (firebird.BackupHeader, error) {
+	return firebird.BackupHeader{}, u.err
+}
+
+func TestArchiveHeaderError(t *testing.T) {
+	cfg := archiveConfig(t)
+	server := newArchiveServer(t)
+	lost := errors.New("connection lost")
+	err := Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, headerFailure{onThisHost(cfg, server), lost}, "Sales", repo.Full)
+	require.ErrorIs(t, err, lost)
+	// It may also be another file.
+	require.ErrorContains(t, err, "data-local-path")
+	assert.False(t, server.locked)
+	_, marked, err := repo.New(cfg.RepoPath).Locked(cfg.Stanza, "Sales")
+	require.NoError(t, err)
+	assert.False(t, marked)
+	assert.Empty(t, stored(t, cfg))
+}
+
 func TestLogical(t *testing.T) {
 	cfg := backupConfig(t)
 	cfg.Mode = repo.Logical

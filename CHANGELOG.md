@@ -7,6 +7,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- When an archive backup can't read the header of the database file, the error says why, such as a lost connection to the agent,
+  instead of only asking to check `data-path` and `data-local-path`.
+
 ### Security
 
 - Update `github.com/klauspost/compress`, which compresses the backups, to 1.20.2: it fixes a panic (GO-2026-6865,
