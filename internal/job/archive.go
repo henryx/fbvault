@@ -62,7 +62,11 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	}()
 
 	header, err := file.Header()
-	if err != nil || !header.Locked {
+	if err != nil {
+		// Also if the file is not a database.
+		return b, fmt.Errorf("read the header of %s: %w: if it is not the file that the server locked (%s), check data-path and data-local-path", file.Name(), err, database.Path)
+	}
+	if !header.Locked {
 		return b, fmt.Errorf("%s is not the file that the server locked (%s): check data-path and data-local-path", file.Name(), database.Path)
 	}
 	if header.MoreFiles {
