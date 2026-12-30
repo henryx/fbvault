@@ -226,7 +226,7 @@ func (r *Repo) Add(ctx context.Context, stanza string, b Backup, compressType st
 		return Backup{}, fmt.Errorf("store the backup: %w", err)
 	}
 	if err := storage.SyncFolder(folder); err != nil {
-		return Backup{}, err
+		return Backup{}, fmt.Errorf("the backup %s is stored, but may not survive a crash of the system: %w", b.ID, err)
 	}
 	return b, nil
 }

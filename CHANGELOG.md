@@ -13,6 +13,10 @@ and the versions follow [Semantic Versioning](https://semver.org/).
   instead of only asking to check `data-path` and `data-local-path`.
 - `backup` and `restore` through an agent no longer delete from its spool folder the files of a command that uses the same stanza
   with another repository, which then failed.
+- `backup` and `restore` no longer fail if they succeeded but the record of the job can't be written, for example because the disk
+  is full: they log a warning, and with `repo-expire-auto` the old backups expire.
+- If something else fails after a backup is stored, such as deleting its file from the spool folder, the error says that it is
+  stored.
 
 ### Security
 

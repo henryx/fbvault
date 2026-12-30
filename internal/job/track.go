@@ -20,6 +20,7 @@ const cancelPoll = 500 * time.Millisecond
 type tracker struct {
 	job    *repo.RunningJob
 	logger *slog.Logger
+	result string // the ID of the backup made or restored, when the job has succeeded
 }
 
 // step records what the job starts to do.
@@ -30,7 +31,8 @@ func (t *tracker) step(message string) error {
 
 // track runs a job and records it in the repository, for status and cancel. It
 // cancels the context of do if cancel asks to. The caller must have the lock of
-// the stanza.
+// the stanza. If the job succeeds but its record can't be written, track only
+// logs a warning.
 func track(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, command, database string, do func(context.Context, *tracker) error) error {
 	running, err := repository.StartJob(ctx, cfg.Stanza, command, database)
 	if err != nil {
@@ -43,7 +45,8 @@ func track(ctx context.Context, logger *slog.Logger, cfg *config.Config, reposit
 		defer close(watched)
 		watchCancel(jobCtx, cancel, logger, running)
 	}()
-	err = do(jobCtx, &tracker{job: running, logger: logger})
+	t := &tracker{job: running, logger: logger}
+	err = do(jobCtx, t)
 	cancelled := err != nil && jobCtx.Err() != nil
 	cancel()
 	<-watched
@@ -56,9 +59,15 @@ func track(ctx context.Context, logger *slog.Logger, cfg *config.Config, reposit
 	case err != nil:
 		state, message = repo.Failed, err.Error()
 	default:
-		message = running.Message()
+		message = t.result
 	}
-	return errors.Join(err, running.Finish(state, message))
+	finishErr := running.Finish(state, message)
+	if finishErr != nil && err == nil {
+		// What it did stays done, and expiring the old backups may free the disk.
+		logger.Warn("the job succeeded, but its record can't be written: status may show it as interrupted", "command", command, "database", database, "error", finishErr)
+		return nil
+	}
+	return errors.Join(err, finishErr)
 }
 
 // watchCancel calls cancel when someone asks to cancel a job. It returns then,

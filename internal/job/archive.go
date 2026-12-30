@@ -26,7 +26,14 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	if err != nil {
 		return b, err
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
+	stored := false
+	defer func() {
+		closeErr := file.Close()
+		if closeErr != nil && stored {
+			closeErr = storedError(b, closeErr)
+		}
+		err = errors.Join(err, closeErr)
+	}()
 
 	if err := t.step("locking the database"); err != nil {
 		return b, err
@@ -46,17 +53,16 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	if err != nil {
 		return b, fmt.Errorf("the database %s may be locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP: %w", b.Database, err)
 	}
-	stored := false
 	defer func() {
 		// Also if the job is cancelled.
 		unlockErr := fb.UnlockDatabase(context.WithoutCancel(ctx), b.Database)
 		if unlockErr == nil {
-			err = errors.Join(err, repository.UnmarkLocked(cfg.Stanza, b.Database))
-			return
+			unlockErr = repository.UnmarkLocked(cfg.Stanza, b.Database)
+		} else {
+			unlockErr = fmt.Errorf("the database %s may still be locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP: %w", b.Database, unlockErr)
 		}
-		unlockErr = fmt.Errorf("the database %s may still be locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP: %w", b.Database, unlockErr)
-		if stored {
-			unlockErr = fmt.Errorf("the backup %s is stored, but %w", b.ID, unlockErr)
+		if unlockErr != nil && stored {
+			unlockErr = storedError(b, unlockErr)
 		}
 		err = errors.Join(err, unlockErr)
 	}()
