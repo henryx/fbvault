@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/alecthomas/kong v1.17.0
-	github.com/klauspost/compress v1.20.2
+	github.com/klauspost/compress v1.21.0
 	github.com/nakagami/firebirdsql v0.9.26
 	github.com/stretchr/testify v1.12.1
 )
