@@ -7,6 +7,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A file that someone left in the folder of a database in the repository no longer makes `list`, `verify` and `expire` fail for
+  the whole stanza, nor `backup`, `restore` and `delete` for that database: they ignore it.
+
 ## [0.4.1] - 2026-12-30
 
 ### Fixed

@@ -127,6 +127,8 @@ To go back to normal, put a good copy of the file in its place, if you have one,
 
 If the record of a job in `job/<stanza>/` is damaged, `status` and `cancel` ignore it, with a warning.
 
+A file that someone left in the folder of a stanza or of a database is not a backup, and FBVault ignores it.
+
 Damage to the data of a backup is found by its checksum, when [`verify`](#verify) or `restore` reads it.
 
 ## Usage
