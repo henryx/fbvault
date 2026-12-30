@@ -11,6 +11,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 - Update `github.com/klauspost/compress`, which compresses the backups, to 1.20.2: it fixes a panic (GO-2026-6865,
   CVE-2026-116591).
+- Build the released binary with the latest Go 1.27: 1.27.5 fixes vulnerabilities in `net/http`, which the agent uses, and
+  `encoding/json` (GO-2026-7038, GO-2026-7049, GO-2026-7051, GO-2026-7052). 0.4.0 was built with 1.27.4.
 
 ## [0.4.0] - 2026-12-30
 
