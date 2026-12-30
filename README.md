@@ -16,7 +16,15 @@ FBVault is a tool that backs up and restores Firebird databases, inspired from [
 
 Each version is published on the [Releases](https://github.com/henryx/fbvault/releases) page, for Linux on `amd64`: a binary, [RPM and deb packages](#rpm-and-deb-packages), and a [container image](#container-image).
 
-Download `fbvault_<version>_linux_amd64.tar.gz` and `SHA256SUMS` from the page, then check and install the binary.
+Download `fbvault_<version>_linux_amd64.tar.gz` and `SHA256SUMS` from the page, then check and install the binary:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf fbvault_*_linux_amd64.tar.gz
+sudo install fbvault_*_linux_amd64/fbvault /usr/local/bin/
+```
+
+`sha256sum` must print `OK` after the name of the file: if it prints `FAILED`, don't install it, and download it again. `--ignore-missing` skips the files that you didn't download.
 
 To build it from source, run `make build` (Go, version in `go.mod`): the binary is `bin/fbvault`.
 
