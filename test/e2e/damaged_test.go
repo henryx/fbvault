@@ -82,6 +82,36 @@ func TestDamagedDescription(t *testing.T) {
 	assert.Equal(t, []string{third, third}, column(run(0, "list"), 1))
 }
 
+// A backup is a folder: a file that someone left there is not a damaged one.
+func TestStrayFile(t *testing.T) {
+	repo := t.TempDir()
+	const first, second = "20261201-100000F", "20261202-100000F"
+	for _, database := range []string{"HR", "Sales"} {
+		describeBackup(t, repo, database, first, "2026-12-01T10:00:00Z")
+		describeBackup(t, repo, database, second, "2026-12-02T10:00:00Z")
+	}
+	stray := filepath.Join(repo, "backup", "fb01", "Sales", "notes.txt")
+	require.NoError(t, os.WriteFile(stray, []byte("notes"), 0o600))
+	run := func(code int, args ...string) result {
+		t.Helper()
+		r := fbvault(t, append([]string{"-N", "fb01", "-R", repo, "-F", "1"}, args...)...)
+		require.Equal(t, code, r.code, r.stderr)
+		return r
+	}
+
+	r := run(0, "list")
+	assert.Empty(t, r.stderr)
+	assert.Equal(t, []string{first, second, first, second}, column(r, 1))
+	assert.Contains(t, run(0, "restore", "--db", "Sales", "--list-files").stdout, second)
+	// These backups have no data.
+	assert.Equal(t, []string{first, second, first, second}, column(run(1, "verify"), 1))
+	run(0, "expire")
+	assert.Equal(t, []string{second, second}, column(run(0, "list"), 1))
+	run(0, "delete", "--db", "Sales", "--set", second)
+	assert.Equal(t, []string{"HR"}, column(run(0, "list"), 0))
+	assert.FileExists(t, stray)
+}
+
 func TestDamagedJob(t *testing.T) {
 	repo := t.TempDir()
 	jobs := filepath.Join(repo, "job", "fb01")

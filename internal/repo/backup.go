@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"fbvault/internal/storage"
@@ -157,6 +158,9 @@ func readBackups(folder string) ([]Backup, error) {
 		}
 		path := filepath.Join(folder, entry.Name(), infoFile)
 		data, err := os.ReadFile(path) //nolint:gosec // in the repository
+		if errors.Is(err, syscall.ENOTDIR) {
+			continue // a file, not of FBVault; entry.IsDir would leave out a link to a folder too
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			// Another command may have deleted it since ReadDir.
 			if _, statErr := os.Stat(filepath.Dir(path)); errors.Is(statErr, fs.ErrNotExist) {

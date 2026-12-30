@@ -57,6 +57,20 @@ func TestMissingDescription(t *testing.T) {
 	assert.Len(t, DamagedIn(err), 1, "the error tells why the chain is not complete")
 }
 
+// A file is not a backup, but a link to the folder of one is.
+func TestStrayFile(t *testing.T) {
+	r := New(t.TempDir())
+	writeInfo(t, r, "Sales", "F1", `{"id": "F1", "type": "full"}`)
+	elsewhere := filepath.Dir(writeInfo(t, r, "HR", "F2", `{"id": "F2", "type": "full"}`))
+	folder := r.databaseFolder("fb01", "Sales")
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "notes.txt"), nil, 0o600))
+	require.NoError(t, os.Symlink(elsewhere, filepath.Join(folder, "F2")))
+
+	backups, err := r.Backups("fb01", "Sales")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"F1", "F2"}, ids(backups))
+}
+
 func TestDamagedJobs(t *testing.T) {
 	r := New(t.TempDir())
 	// It was killed: its record says that it is running.
