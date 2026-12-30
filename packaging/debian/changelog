@@ -1,3 +1,13 @@
+fbvault (0.4.1-1) unstable; urgency=medium
+
+  * Keep the spool files that an agent is using when it cleans the folder.
+  * Don't report a stored backup as failed when only the record of its job
+    can't be written.
+  * Say why an archive backup can't read the header of the database file.
+  * Update klauspost/compress, which fixes a panic (CVE-2026-116591).
+
+ -- Enrico Bianchi <enrico.bianchi@gmail.com>  Wed, 30 Dec 2026 23:24:20 +0100
+
 fbvault (0.4.0-1) unstable; urgency=medium
 
   * Back up Firebird servers on other machines through an agent, with the

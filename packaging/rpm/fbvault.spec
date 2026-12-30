@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           fbvault
-Version:        0.4.0
+Version:        0.4.1
 Release:        1%{?dist}
 Summary:        Back up and restore Firebird databases
 
@@ -75,6 +75,13 @@ go test ./...
 %{_sysusersdir}/fbvault.conf
 
 %changelog
+* Wed Dec 30 2026 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.4.1-1
+- Keep the spool files that an agent is using when it cleans the folder
+- Don't report a stored backup as failed when only the record of its job
+  can't be written
+- Say why an archive backup can't read the header of the database file
+- Update klauspost/compress, which fixes a panic (CVE-2026-116591)
+
 * Wed Dec 30 2026 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.4.0-1
 - Back up Firebird servers on other machines through an agent, with the
   service fbvault-agent
