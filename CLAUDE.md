@@ -165,6 +165,11 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
 ## Workflow rules
 - Write e2e tests before implementation, starting with failing tests.
 - Do not commit files unless asked.
+- Manage every implementation (feature, fix, refactoring, tooling, documentation) through a pull request, never with a push to
+  `main`: work on a branch made from an up-to-date `main`, one for each issue, and open the pull request to `main` with
+  `gh pr create` when asked to push. Its title is in the format of the commit messages, and its body says what changes, how it
+  was tested, and `Refs #N`. Merge it only when asked, after its CI has passed. The release commit (see Releasing) is the only
+  exception.
 - Run `make fmt vet lint test` before proposing a commit.
 - Use `area: description` format to write commit messages, as similar way of Git project.
 - Record every user-visible change in `CHANGELOG.md` under `## [Unreleased]` ([Keep a Changelog](https://keepachangelog.com/) format: Added,
@@ -207,7 +212,7 @@ with `gh`). The repository is public, so never put secrets or personal data in a
 2. **Open** one if none exists (`gh issue create --label enhancement`, or `bug`, `documentation`, `accessibility`): title, scope and an acceptance checklist, linking the section of `README.md` it concerns.
 3. **Accept** it when work starts: assign it (`gh issue edit <N> --add-assignee @me`) and comment that the work has started. An open issue with no assignee is the backlog.
 4. **Track** the status in the issue while working:
-   - comment at each milestone: failing tests written, implementation done, commits pushed (with their hashes), and any decision or change of scope;
+   - comment at each milestone: failing tests written, implementation done, commits pushed (with their hashes), pull request opened and merged, and any decision or change of scope;
    - tick the acceptance checklist items as they are done (`gh issue edit <N> --body-file <file>`);
    - comment when it is blocked by another activity or waiting on someone (label `question` for the latter), and when work resumes.
-5. **Close** it when every acceptance item is done and the commits are pushed: `gh issue close <N> --comment "<summary>"`. Reference it in each commit message as `Refs #N`, not `Fixes #N`, which would close it at the push.
+5. **Close** it when every acceptance item is done and the pull request is merged: `gh issue close <N> --comment "<summary>"`. Reference it in each commit message and in the pull request as `Refs #N`, not `Fixes #N`, which would close it at the merge, without the summary.
