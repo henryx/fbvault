@@ -61,21 +61,9 @@ flowchart TD
 - Lower packages never import higher ones, and no package imports one that the diagram doesn't connect it to: add the arrow here first, in the same commit as the import. A new folder gets its box in the same commit too.
 - `lock` is a leaf that any package may import. The main module never imports anything under `test/`: `go mod vendor`, and so the packages, would bundle testcontainers.
 
-## Scaffolding the project
-
-Scaffold once, in this order, and propose a commit after each step (commit only when asked) so the changes are easy to review:
-
-1. Tooling: `.gitignore`, `.gitattributes`, `Makefile`, `.golangci.yml`, `test/e2e/`.
-2. Entry point and config: `cmd/fbvault`, `internal/config`.
-3. Commands and flags from the approved README sample (`internal/api`).
-4. Domain packages: `internal/job`, `internal/firebird`, `internal/repo`, `internal/storage`.
-5. `Dockerfile`.
-
-The README documents every feature; each one is tracked by a GitHub issue on `origin`: #1 backup and restore, #2 backup history, #3 job status and cancellation, #4 delete and expire, #5 repository and spool folder, #6 configuration file, #7 command-line skeleton. Implement them from the README, e2e tests first, and reference the issue in the commit message (`Refs #N`).
+## Common commands
 
 Prerequisites: Go (version in `go.mod`), `make`, `docker` (the integration and e2e tests start their Firebird containers with it), and `setfacl` (permissions on the shared spool folder).
-
-## Common commands
 
 ```sh
 make fmt vet lint    # format, vet, golangci-lint
