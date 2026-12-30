@@ -64,7 +64,8 @@ func (f *Firebird) Check(ctx context.Context) error {
 }
 
 // Clean deletes the files that a command of the stanza left in the spool folder
-// because it was killed. The caller must have the lock of the stanza.
+// because it was killed, but not those that this process is using. The caller
+// must have the lock of the stanza.
 func (f *Firebird) Clean(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("clean the spool folder: %w", err)
@@ -116,7 +117,7 @@ func (f *Firebird) Receive(ctx context.Context, logical bool, write func(io.Writ
 	//nolint:gosec // the server, another user, may read it as a member of the group
 	received, err := os.OpenFile(f.spool.localPath(name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o660)
 	if err != nil {
-		return "", fmt.Errorf("write to the spool folder (spool-local-path): %w", err)
+		return "", errors.Join(fmt.Errorf("write to the spool folder (spool-local-path): %w", err), f.spool.remove(name))
 	}
 	// The error of Close may be that of a write, on a network share.
 	if err := errors.Join(write(received), received.Close()); err != nil {
