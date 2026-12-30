@@ -232,3 +232,52 @@ func TestAgentBackupInterrupted(t *testing.T) {
 		require.Equal(t, 0, fbvaultEnv(t, direct, "verify").code)
 	})
 }
+
+// The backup is stored, but the record of its job can't be written. The slow
+// transfer gives the time to take away the permission.
+func TestBackupWithoutRecord(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write everywhere")
+	}
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		const stanza, database = "remote08", "RemoteRecord"
+		createSharedDatabase(t, fb, database)
+		fill(t, fb, database)
+		a, remoteEnv := remote(t, servedWithData(fb, stanza))
+		repo := t.TempDir()
+		env := append(remoteEnv(stanza, repo), "FBVAULT_REPO_RETENTION_FULL=1", "FBVAULT_REPO_EXPIRE_AUTO=true")
+		require.Equal(t, 0, fbvaultEnv(t, env, "stanza-create").code)
+		r := fbvaultEnv(t, env, "backup", "--db", database, "--type", "full")
+		require.Equal(t, 0, r.code, r.stderr)
+		old := list(t, env)[0].ID
+
+		p := startProxy(t, "localhost:"+a.port)
+		p.setSlow(true)
+		cmd := command(t, append(env, "FBVAULT_AGENT_PORT="+portOf(t, p.address)), "backup", "--db", database, "--type", "full")
+		stderr := &log{}
+		cmd.Stderr = stderr
+		require.NoError(t, cmd.Start())
+		ended := make(chan struct{})
+		// It ends when the command does: at the latest, killed by the cleanup.
+		go func() { defer close(ended); _ = cmd.Wait() }()
+		t.Cleanup(func() { _ = cmd.Process.Kill(); <-ended })
+		require.Eventually(t, func() bool {
+			info, err := os.Stat(filepath.Join(repo, "backup", stanza, database, ".new", "database.nbk"))
+			return err == nil && info.Size() > 0
+		}, 30*time.Second, time.Millisecond, stderr)
+		jobs := filepath.Join(repo, "job", stanza)
+		t.Cleanup(func() { _ = os.Chmod(jobs, 0o700) }) //nolint:gosec // a folder
+		require.NoError(t, os.Chmod(jobs, 0o500))       //nolint:gosec // a folder
+		p.setSlow(false)
+		select {
+		case <-ended:
+		case <-time.After(2 * time.Minute):
+			t.Fatalf("the command still runs: %s", stderr)
+		}
+		assert.Equal(t, 0, cmd.ProcessState.ExitCode(), stderr)
+		assert.Contains(t, stderr.String(), "level=WARN")
+		backups := list(t, env)
+		require.Len(t, backups, 1, "the old one expires")
+		assert.NotEqual(t, old, backups[0].ID)
+	})
+}

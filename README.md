@@ -587,6 +587,8 @@ STARTED               COMMAND  DATABASE  STATE      DURATION  MESSAGE
 | `cancelled` | `cancel`, Ctrl-C or the signal `SIGTERM` stopped it | what it was doing |
 | `interrupted` | its process died, for example because it was killed or the host restarted | what it was doing |
 
+If a backup or a restore succeeds but its record can't be written, for example because the disk of the repository is full, the command logs a warning and ends with exit code `0`; `status` may then show it as `interrupted`. [`list`](#list) shows which backups are stored.
+
 `status` reads only the repository: it doesn't connect to the server and takes no lock. With `--output json` it prints an array of objects with `command`, `database`, `state`, `started`, `ended` (`null` if it is running or was interrupted), `message`, `backup` (the ID, or `null`), and `host` and `pid` of its process.
 
 ### Cancel

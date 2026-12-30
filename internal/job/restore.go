@@ -86,7 +86,8 @@ func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 		return err
 	}
 	logger.Info("restore completed", "database", database, "id", last.ID, "target", target)
-	return t.step(last.ID)
+	t.result = last.ID
+	return nil
 }
 
 // ListFiles prints the files that Restore would read, one for each line and in

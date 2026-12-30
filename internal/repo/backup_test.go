@@ -102,6 +102,23 @@ func TestAddFails(t *testing.T) {
 	assert.Empty(t, entries)
 }
 
+// The folder can be written but not read, so the sync at the end fails.
+func TestAddWithoutSync(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read every folder")
+	}
+	r := New(t.TempDir())
+	folder := r.databaseFolder("fb01", "Sales")
+	require.NoError(t, os.MkdirAll(folder, 0o700))
+	require.NoError(t, os.Chmod(folder, 0o300))
+	_, err := r.Add(t.Context(), "fb01", Backup{ID: "1F", Database: "Sales", Type: Full}, "none", strings.NewReader("data"))
+	require.NoError(t, os.Chmod(folder, 0o700)) //nolint:gosec // a folder
+	require.ErrorContains(t, err, "the backup 1F is stored")
+	backups, err := r.Backups("fb01", "Sales")
+	require.NoError(t, err)
+	assert.Len(t, backups, 1)
+}
+
 func TestBackupsWithoutDescription(t *testing.T) {
 	r := New(t.TempDir())
 	folder := filepath.Join(r.databaseFolder("fb01", "Sales"), "20261217-150000F")

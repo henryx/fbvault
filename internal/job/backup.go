@@ -102,12 +102,13 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	}
 	logger.Info("backup completed", "database", database, "id", b.ID, "mode", b.Mode, "type", b.Type, "size", b.Size, "stored-size", b.StoredSize)
 	t.job.SetBackup(b.ID)
-	return b.ID, t.step(b.ID)
+	t.result = b.ID
+	return b.ID, nil
 }
 
 // backupToSpool makes the backup b, physical or logical: the server writes it to
 // the spool folder.
-func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Source, b repo.Backup, base base) (_ repo.Backup, err error) {
+func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Source, b repo.Backup, base base) (added repo.Backup, err error) {
 	if err := t.step("the server is making the backup"); err != nil {
 		return b, err
 	}
@@ -123,11 +124,23 @@ func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, reposito
 	if err != nil {
 		return b, err
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
+	defer func() {
+		closeErr := file.Close()
+		if closeErr != nil && err == nil {
+			closeErr = storedError(added, closeErr)
+		}
+		err = errors.Join(err, closeErr)
+	}()
 	if err := t.step("storing the backup in the repository"); err != nil {
 		return b, err
 	}
 	return store(ctx, cfg, repository, b, base, file)
+}
+
+// storedError adds to an error that the backup b is in the repository all the
+// same.
+func storedError(b repo.Backup, err error) error {
+	return fmt.Errorf("the backup %s is stored, but %w", b.ID, err)
 }
 
 // base tells what a new backup is based on.

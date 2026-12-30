@@ -2,6 +2,7 @@ package job
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -159,6 +160,58 @@ func TestBackupUnreadable(t *testing.T) {
 	require.ErrorContains(t, err, "setfacl")
 	require.ErrorContains(t, err, cfg.SpoolLocalPath)
 	assert.Empty(t, stored(t, cfg))
+}
+
+// closeSource is a Source whose backups call onClose when they are closed, which
+// is after they are stored.
+type closeSource struct {
+	Source
+	onClose func() error
+}
+
+type closeFile struct {
+	firebird.File
+	onClose func() error
+}
+
+func (s closeSource) Backup(ctx context.Context, database string, level int) (firebird.File, error) {
+	file, err := s.Source.Backup(ctx, database, level)
+	return closeFile{file, s.onClose}, err
+}
+
+func (f closeFile) Close() error { return errors.Join(f.File.Close(), f.onClose()) }
+
+func TestBackupStoredThenError(t *testing.T) {
+	cfg := backupConfig(t)
+	busy := errors.New("spool folder busy")
+	source := closeSource{onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), func() error { return busy }}
+	err := Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, source, "Sales", repo.Full)
+	require.ErrorIs(t, err, busy)
+	backups := stored(t, cfg)
+	require.Len(t, backups, 1)
+	assert.ErrorContains(t, err, "the backup "+backups[0].ID+" is stored")
+}
+
+// The job succeeds, but its record can't be written.
+func TestBackupWithoutRecord(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write everywhere")
+	}
+	cfg := backupConfig(t)
+	cfg.RetentionFull, cfg.ExpireAuto = 1, true
+	fb := onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)})
+	require.NoError(t, Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, fb, "Sales", repo.Full))
+	old := stored(t, cfg)[0].ID
+
+	jobs := filepath.Join(cfg.RepoPath, "job", cfg.Stanza)
+	t.Cleanup(func() { _ = os.Chmod(jobs, 0o700) })                          //nolint:gosec // a folder
+	source := closeSource{fb, func() error { return os.Chmod(jobs, 0o500) }} //nolint:gosec // a folder
+	var logs bytes.Buffer
+	require.NoError(t, Backup(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)), cfg, source, "Sales", repo.Full))
+	assert.Contains(t, logs.String(), "level=WARN")
+	backups := stored(t, cfg)
+	require.Len(t, backups, 1)
+	assert.NotEqual(t, old, backups[0].ID, "the old one expired")
 }
 
 func TestBackupCleansSpool(t *testing.T) {
