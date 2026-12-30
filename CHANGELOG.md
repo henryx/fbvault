@@ -7,6 +7,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The setting `sql-encryption`: with `required`, FBVault refuses a connection to the Firebird server that is not encrypted. The
+  default, `enabled`, encrypts if the server can, as before.
+
 ### Fixed
 
 - A file that someone left in the folder of a database in the repository no longer makes `list`, `verify` and `expire` fail for

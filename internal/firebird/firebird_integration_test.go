@@ -20,7 +20,7 @@ func testServer(t *testing.T, password string) *Server {
 		t.Skip("TEST_SQL_DSN is not set")
 	}
 	user, address, _ := strings.Cut(dsn, "@")
-	return New(address, user, password)
+	return New(address, user, password, true)
 }
 
 func TestVersion(t *testing.T) {

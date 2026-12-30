@@ -135,7 +135,7 @@ func collectStanza(values map[string]string, stanzas map[string]any, name string
 		return err
 	}
 	if err := collect(values, table, path, map[string]string{
-		sqlDSN: sqlDSN, sqlPassword: sqlPassword, spoolPath: spoolPath,
+		sqlDSN: sqlDSN, sqlPassword: sqlPassword, sqlEncryption: sqlEncryption, spoolPath: spoolPath,
 		spoolLocalPath: spoolLocalPath, mode: mode, dataPath: dataPath,
 		dataLocalPath: dataLocalPath, compressType: compressType, lockPath: lockPath,
 		stanzaKey: stanzaKey, allowRestore: allowRestore,

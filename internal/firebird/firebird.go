@@ -48,11 +48,16 @@ type Server struct {
 	address  string
 	user     string
 	password string
+	// encrypted tells to refuse a connection that is not encrypted.
+	encrypted bool
 }
 
-// New returns the server at address, as host:port. It doesn't connect.
-func New(address, user, password string) *Server {
-	return &Server{address: address, user: user, password: password}
+var errNotEncrypted = errors.New("the connection is not encrypted, and sql-encryption is required: check WireCrypt in the firebird.conf of the server")
+
+// New returns the server at address, as host:port. With encrypted, it refuses a
+// connection that is not encrypted. It doesn't connect.
+func New(address, user, password string, encrypted bool) *Server {
+	return &Server{address: address, user: user, password: password, encrypted: encrypted}
 }
 
 // Version returns the version of the server, such as "LI-V5.0.4.1812 Firebird
@@ -156,6 +161,11 @@ func (s *Server) withService(ctx context.Context, do func(*firebirdsql.ServiceMa
 			err = fmt.Errorf("disconnect from the Firebird server: %w", closeErr)
 		}
 	}()
+	// The driver can't require it here as it does for a database: after the login,
+	// but before any request.
+	if s.encrypted && svc.WireCipher() == "" {
+		return fmt.Errorf("connect to the Firebird server %s: %w", s.address, errNotEncrypted)
+	}
 	return do(svc)
 }
 

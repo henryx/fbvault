@@ -119,12 +119,16 @@ func (s *Server) dsn(database string) string {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path // an alias, or a path on Windows
 	}
+	query := "timezone=UTC"
+	if s.encrypted {
+		query += "&wire_crypt=required"
+	}
 	u := url.URL{
 		Scheme:   "firebird",
 		User:     url.UserPassword(s.user, s.password),
 		Host:     s.address,
 		Path:     path,
-		RawQuery: "timezone=UTC",
+		RawQuery: query,
 	}
 	return u.String()
 }

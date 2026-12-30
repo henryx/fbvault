@@ -21,6 +21,7 @@ const (
 [stanza.fb01]
 sql-dsn = "file@db.example.com:3051"
 sql-password = "s3cret"
+sql-encryption = "required"
 spool-path = "/file/spool"
 spool-local-path = "/file/local"
 mode = "archive"
@@ -64,6 +65,7 @@ func TestSettingPrecedence(t *testing.T) {
 		flag, env, file string
 	}{
 		{"sql-dsn", "-D", "flag@db.example.com:3050", "env@db.example.com:3050", "file@db.example.com:3051"},
+		{"sql-encryption", "-Q", "required", "enabled", "required"},
 		{"spool-path", "-P", "/flag/spool", "/env/spool", "/file/spool"},
 		{"spool-local-path", "-L", "/flag/local", "/env/local", "/file/local"},
 		{"mode", "-M", "physical", "logical", "archive"},
@@ -127,6 +129,7 @@ func TestSettingDefaults(t *testing.T) {
 	r := fbvault(t, "-C", config, "-N", "fb02", "backup", "--db", "Sales")
 	logged(t, r, "sql-dsn", "other@db2.example.com:3050")
 	logged(t, r, "spool-local-path", "/other/spool")
+	logged(t, r, "sql-encryption", "enabled")
 	logged(t, r, "mode", "physical")
 	logged(t, r, "compress-type", "none")
 	logged(t, r, "repo-type", "local")
@@ -171,6 +174,7 @@ func TestWrongConfiguration(t *testing.T) {
 		{name: "wrong type", config: "[stanza.fb01]\nsql-password = [\"s3cret\"]\n", args: []string{"-N", "fb01"}, want: []string{"sql-password"}},
 		{name: "wrong stanza name", config: stanza, args: []string{"-N", "../fb01"}, want: []string{"--stanza"}},
 		{name: "wrong DSN", config: stanza, args: []string{"-N", "fb01", "-D", "db.example.com"}, want: []string{"--sql-dsn"}},
+		{name: "wrong encryption", config: stanza, args: []string{"-N", "fb01", "--sql-encryption", "disabled"}, want: []string{"--sql-encryption", "enabled, required"}},
 		{name: "password in the DSN", config: stanza, args: []string{"-N", "fb01", "-D", "u:s3cret@h"}, want: []string{"--sql-dsn"}},
 		{name: "not TOML", config: "[stanza.fb01]\nsql-password = s3cret\n", args: []string{"-N", "fb01"}, want: []string{"line 2"}},
 	}

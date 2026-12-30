@@ -76,7 +76,7 @@ func (f *Firebird) close(ctx context.Context) error {
 	return errors.Join(err, os.RemoveAll(f.SpoolLocalPath), os.RemoveAll(f.DataLocalPath))
 }
 
-func startFirebird(ctx context.Context, version string) (_ *Firebird, err error) {
+func startFirebird(ctx context.Context, version string, conf map[string]string) (_ *Firebird, err error) {
 	spool, err := newSharedFolder(ctx)
 	if err != nil {
 		return nil, err
@@ -101,13 +101,17 @@ func startFirebird(ctx context.Context, version string) (_ *Firebird, err error)
 		}
 	}()
 
+	env := map[string]string{
+		"FIREBIRD_ROOT_PASSWORD": fb.Password,
+		"FIREBIRD_DATABASE":      databasePath,
+		// Not UTC (it is UTC+3), so the tests see a time that isn't converted.
+		"TZ": "Etc/GMT-3",
+	}
+	for name, value := range conf {
+		env["FIREBIRD_CONF_"+name] = value
+	}
 	c, err := testcontainers.Run(ctx, firebirdImage+":"+version,
-		testcontainers.WithEnv(map[string]string{
-			"FIREBIRD_ROOT_PASSWORD": fb.Password,
-			"FIREBIRD_DATABASE":      databasePath,
-			// Not UTC (it is UTC+3), so the tests see a time that isn't converted.
-			"TZ": "Etc/GMT-3",
-		}),
+		testcontainers.WithEnv(env),
 		testcontainers.WithExposedPorts(firebirdPort),
 		testcontainers.WithHostConfigModifier(func(hc *container.HostConfig) {
 			hc.Binds = append(hc.Binds, spool+":"+spoolPath+":z", data+":"+dataPath+":z")
