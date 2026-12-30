@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 FBVault (Go module `fbvault`) is a Firebird backup tool inspired from [pgBackRest](https://pgbackrest.org/).
 
-Treat the README sample as the source of truth for the API shape, and check with the user before diverging from it. If the README has no sample yet, propose one and get it approved before writing the API types.
+Treat the README sample as the source of truth for the API shape, and check with the user before diverging from it.
 
 ## Layout
 
