@@ -33,6 +33,20 @@ jobs:
           install-only: true
       - run: make vet lint
 
+  # It can fail without a change here, when a new vulnerability is published.
+  vulncheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - run: make vulncheck
+
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -149,7 +163,7 @@ jobs:
   # to the repository, and see the secrets of the environment release.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [lint, test, e2e-cli, integration, e2e-services, image, package-rpm, package-deb]
+    needs: [lint, vulncheck, test, e2e-cli, integration, e2e-services, image, package-rpm, package-deb]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release

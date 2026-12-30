@@ -79,6 +79,7 @@ Prerequisites: Go (version in `go.mod`), `make`, `docker` (the integration and e
 
 ```sh
 make fmt vet lint    # format, vet, golangci-lint
+make vulncheck       # look for known vulnerabilities in the dependencies and in Go (govulncheck)
 make test            # unit tests
 make test-integration # integration tests against Firebird (3, 4, 5) containers, which it starts and removes
 make test-e2e        # e2e tests: builds the binary, runs it against Firebird (3, 4, 5) containers, which the tests start and remove (E2E_FLAGS='-run TestBackup' for some)
@@ -128,7 +129,10 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
   `integration`, `e2e-services` and `image`, which use the Docker of the runner); `TEST_NO_SERVICES` skips them always (`make test-e2e-cli`)
 - Mock via interfaces: define the interface in the package that uses it; mock it in tests
 - CI (`.github/workflows/ci.yml`) runs on each push to `main`, each pull request and each tag `v*` (see Releasing). Its jobs only call `make` targets:
-  `lint`, `test`, `integration`, `e2e-cli`, `e2e-services`, `image`, `package-rpm` and `package-deb`. Pin actions to a commit, with the version in a comment
+  `lint`, `vulncheck`, `test`, `integration`, `e2e-cli`, `e2e-services`, `image`, `package-rpm` and `package-deb`. Pin actions to a commit, with the version in a comment
+- Dependabot (`.github/dependabot.yml`) opens pull requests each week to update the Go modules, the actions and the images of the
+  `Dockerfile`; they need no issue. `vulncheck` can fail without a change here, when a vulnerability is published: update the
+  module it names. The version of `govulncheck` is in the `Makefile`, and Dependabot doesn't update it
 
 ## Logging
 - Use `log/slog` (available since Go 1.21), not `fmt.Println` or `log.Printf`

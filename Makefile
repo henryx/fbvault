@@ -2,6 +2,7 @@
 
 GO            ?= go
 GOLANGCI_LINT ?= golangci-lint
+GOVULNCHECK   ?= $(GO) run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 BINARY        ?= fbvault
 BIN_DIR       ?= bin
 IMG           ?= fbvault:dev
@@ -45,6 +46,11 @@ vet: ## Run go vet (all build tags)
 lint: ## Run golangci-lint
 	$(GOLANGCI_LINT) run ./...
 	cd $(E2E_DIR) && $(GOLANGCI_LINT) run ./...
+
+.PHONY: vulncheck
+vulncheck: ## Look for known vulnerabilities in the dependencies and in Go (needs network)
+	$(GOVULNCHECK) -tags integration ./...
+	$(GOVULNCHECK) -C $(E2E_DIR) -tags e2e ./...
 
 .PHONY: tidy
 tidy: ## Tidy go.mod and go.sum

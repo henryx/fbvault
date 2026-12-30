@@ -1,0 +1,32 @@
+# Updates of the dependencies, as pull requests. The minor and patch updates of
+# each group are together; a major one has a pull request of its own.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/test/e2e"]
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "go.mod"
+    groups:
+      go-modules:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "Dockerfile"
