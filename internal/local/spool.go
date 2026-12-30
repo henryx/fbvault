@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
@@ -21,10 +22,38 @@ type spool struct {
 	server string // its path on the server
 	local  string // its path here
 	prefix string // of the files of the stanza: other stanzas may use the folder
+	inUse  *names // the files that this process is using
+}
+
+// names is a set of names of files. It is safe for concurrent use.
+type names struct {
+	mu  sync.Mutex // protects set
+	set map[string]bool
+}
+
+func (n *names) add(name string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.set[name] = true
+}
+
+func (n *names) remove(name string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.set, name)
+}
+
+func (n *names) has(name string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.set[name]
 }
 
 func newSpool(cfg *config.Config) spool {
-	return spool{server: cfg.SpoolPath, local: cfg.SpoolLocalPath, prefix: "fbvault-" + cfg.Stanza + "-"}
+	return spool{
+		server: cfg.SpoolPath, local: cfg.SpoolLocalPath, prefix: "fbvault-" + cfg.Stanza + "-",
+		inUse: &names{set: make(map[string]bool)},
+	}
 }
 
 // serverPath returns the path of a file on the server, which may run on
@@ -41,13 +70,18 @@ func (s spool) localPath(name string) string {
 	return filepath.Join(s.local, name)
 }
 
-// newName returns the name of a new file, with an extension.
+// newName returns the name of a new file, with an extension. The file is in use
+// from now, before it exists, until remove.
 func (s spool) newName(extension string) string {
-	return s.prefix + rand.Text() + extension
+	name := s.prefix + rand.Text() + extension
+	s.inUse.add(name)
+	return name
 }
 
-// remove deletes a file, if it exists.
+// remove deletes a file, if it exists. After an error the file is not in use
+// any more, so that clean deletes it.
 func (s spool) remove(name string) error {
+	defer s.inUse.remove(name)
 	if err := os.Remove(s.localPath(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("delete from the spool folder (spool-local-path): %w", err)
 	}
@@ -95,7 +129,9 @@ func (s spool) check(ctx context.Context, server Server) (err error) {
 }
 
 // clean deletes the files that a command of the stanza left in the spool folder
-// because it was killed. The caller must have the lock of the stanza.
+// because it was killed, but not those that this process is using: an agent can
+// work for commands with different repositories, each with its own lock of the
+// stanza. The caller must have the lock of the stanza.
 func (s spool) clean(logger *slog.Logger) error {
 	entries, err := os.ReadDir(s.local)
 	if err != nil {
@@ -104,7 +140,7 @@ func (s spool) clean(logger *slog.Logger) error {
 	for _, entry := range entries {
 		token, ok := strings.CutPrefix(entry.Name(), s.prefix)
 		// The name of another stanza may start with that of this one.
-		if !ok || strings.Contains(token, "-") {
+		if !ok || strings.Contains(token, "-") || s.inUse.has(entry.Name()) {
 			continue
 		}
 		logger.Warn("deleting a file left in the spool folder", "file", entry.Name())

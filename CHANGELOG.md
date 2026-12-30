@@ -11,6 +11,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 - When an archive backup can't read the header of the database file, the error says why, such as a lost connection to the agent,
   instead of only asking to check `data-path` and `data-local-path`.
+- `backup` and `restore` through an agent no longer delete from its spool folder the files of a command that uses the same stanza
+  with another repository, which then failed.
 
 ### Security
 

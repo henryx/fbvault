@@ -184,3 +184,59 @@ func TestAgentRestoreInterrupted(t *testing.T) {
 		assertRows(t, fb, target, 0)
 	})
 }
+
+// Two repositories have locks of their own, so their commands can use a stanza
+// of an agent at the same time.
+func TestAgentTwoRepositories(t *testing.T) {
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		const stanza, database, small = "remote07", "RemoteTwoLarge", "RemoteTwoSmall"
+		createSharedDatabase(t, fb, database)
+		addRow(t, fb, database)
+		fill(t, fb, database)
+		createSharedDatabase(t, fb, small)
+		a, remoteEnv := remote(t, servedWithRestores(fb, stanza))
+		first, second := remoteEnv(stanza, t.TempDir()), remoteEnv(stanza, t.TempDir())
+		for _, env := range [][]string{first, second} {
+			require.Equal(t, 0, fbvaultEnv(t, env, "stanza-create").code)
+		}
+		r := fbvaultEnv(t, first, "backup", "--db", database)
+		require.Equal(t, 0, r.code, r.stderr)
+
+		p := startProxy(t, "localhost:"+a.port)
+		p.setSlow(true)
+		target := fb.DataPath + "/remote-two.fdb"
+		cmd := command(t, append(first, "FBVAULT_COMPRESS_TYPE=none", "FBVAULT_AGENT_PORT="+portOf(t, p.address)),
+			"restore", "--db", database, "--target", target)
+		stderr := &log{}
+		cmd.Stderr = stderr
+		require.NoError(t, cmd.Start())
+		ended := make(chan struct{})
+		// It ends when the command does: at the latest, killed by the cleanup.
+		go func() { defer close(ended); _ = cmd.Wait() }()
+		t.Cleanup(func() { _ = cmd.Process.Kill(); <-ended })
+		inSpool := func() []string {
+			files, err := filepath.Glob(filepath.Join(fb.SpoolLocalPath, "fbvault-"+stanza+"-*"))
+			require.NoError(t, err)
+			return files
+		}
+		require.Eventually(t, func() bool { return len(inSpool()) > 0 }, 30*time.Second, time.Millisecond, stderr)
+
+		r = fbvaultEnv(t, second, "backup", "--db", small)
+		require.Equal(t, 0, r.code, r.stderr)
+		select {
+		case <-ended:
+			t.Fatalf("the restore ended before the backup: %s", stderr)
+		default:
+		}
+		assert.Len(t, inSpool(), 1, "the file of the restore")
+		p.setSlow(false)
+		select {
+		case <-ended:
+		case <-time.After(2 * time.Minute):
+			t.Fatalf("the restore still runs: %s", stderr)
+		}
+		require.Equal(t, 0, cmd.ProcessState.ExitCode(), stderr)
+		assertRows(t, fb, target, 1)
+		cleanSpool(t, fb, stanza)
+	})
+}

@@ -330,6 +330,8 @@ It runs until Ctrl-C or `SIGTERM`, and then ends with exit code `0`. It reads th
 
 A command waits for the server as long as it does without an agent, but fails if the agent itself doesn't answer for 30 seconds. If the command is interrupted, or its machine disappears, the agent stops what it was doing for it: it deletes the files of a backup or a restore from its spool folder, and unlocks the database of an archive one. When the agent itself is told to stop, it does this first, so give it time to end. If it is killed, the next `backup` or `restore` deletes the files, and the next `backup` of the database unlocks it, as for a [command that is killed](#archive-backups).
 
+Commands with different repositories can use the same stanza of an agent at the same time: each repository has its own [lock](#concurrent-commands), and the agent deletes from the spool folder only files that it is not using. Without an agent this is not safe: if two repositories share a spool folder, give their stanzas different names.
+
 Both machines must have the same version of the protocol between them, which the same version of FBVault always has; otherwise the command fails and says so.
 
 #### Certificates

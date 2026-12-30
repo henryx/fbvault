@@ -93,6 +93,52 @@ func TestReceiveAndRestore(t *testing.T) {
 	assertEmpty(t, server.local)
 }
 
+// An agent can clean for a command while it works for another one, with another
+// repository.
+func TestCleanKeepsFilesInUse(t *testing.T) {
+	fb, server := newFirebird(t)
+	files := func() int {
+		t.Helper()
+		entries, err := os.ReadDir(server.local)
+		require.NoError(t, err)
+		return len(entries)
+	}
+	clean := func() { t.Helper(); require.NoError(t, fb.Clean(t.Context())) }
+	write := func(w io.Writer) error {
+		clean() // while the backup arrives
+		_, err := w.Write(firebird.SmallestBackup(token))
+		return err
+	}
+	name, err := fb.Receive(t.Context(), false, write)
+	require.NoError(t, err)
+	backup, err := fb.Backup(t.Context(), "Sales", 0)
+	require.NoError(t, err)
+	left := filepath.Join(server.local, "fbvault-fb01-LEFT.nbk")
+	require.NoError(t, os.WriteFile(left, nil, 0o600))
+	clean()
+	assert.NoFileExists(t, left)
+	assert.Equal(t, 2, files())
+	_, err = fb.Header(t.Context(), name)
+	require.NoError(t, err)
+
+	require.NoError(t, backup.Close())
+	require.NoError(t, fb.Discard(t.Context(), name))
+	assertEmpty(t, server.local)
+
+	// One that could not be deleted is not in use any more.
+	if os.Getuid() == 0 {
+		return // root can delete it
+	}
+	name, err = fb.Receive(t.Context(), false, write)
+	require.NoError(t, err)
+	require.NoError(t, os.Chmod(server.local, 0o500)) //nolint:gosec // a folder
+	err = fb.Discard(t.Context(), name)
+	require.NoError(t, os.Chmod(server.local, 0o700)) //nolint:gosec // a folder
+	require.Error(t, err)
+	clean()
+	assertEmpty(t, server.local)
+}
+
 func TestLocalDataPath(t *testing.T) {
 	tests := []struct{ data, local, server, want string }{
 		{"", "", "/srv/a.fdb", "/srv/a.fdb"},
