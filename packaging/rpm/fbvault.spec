@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           fbvault
-Version:        0.3.0
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        Back up and restore Firebird databases
 
@@ -75,6 +75,10 @@ go test ./...
 %{_sysusersdir}/fbvault.conf
 
 %changelog
+* Wed Dec 30 2026 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.4.0-1
+- Back up Firebird servers on other machines through an agent, with the
+  service fbvault-agent
+
 * Tue Dec 29 2026 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.3.0-1
 - Add the commands verify and stanza-unlock
 
