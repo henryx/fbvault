@@ -210,6 +210,16 @@ The password of the Firebird user.
 Other users of the host can see the flags of a command: give it in the
 environment or in the configuration file instead.
 .TP
+\fB\-Q, \-\-sql\-encryption\fR \fBenabled\fR|\fBrequired\fR
+Whether to encrypt the connections to the Firebird server.
+With
+.B enabled
+they are encrypted if the server can; with
+.B required
+FBVault refuses those that are not.
+The default is
+.BR enabled .
+.TP
 \fB\-P, \-\-spool\-path\fR \fIPATH\fR
 The spool folder, as the Firebird server sees it.
 Required by the commands that use it, unless the stanza has an agent.

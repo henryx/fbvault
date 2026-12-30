@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 
 	"github.com/nakagami/firebirdsql"
 )
@@ -97,6 +98,10 @@ func (s *Server) withDatabase(ctx context.Context, database string, do func(*sql
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	if err := db.PingContext(connectCtx); err != nil {
+		// The driver doesn't export this error, which names its own setting.
+		if s.encrypted && strings.Contains(err.Error(), "wire_crypt=required") {
+			err = errNotEncrypted
+		}
 		return fmt.Errorf("connect to the database %s: %w", database, oneLine(err))
 	}
 	return do(db)

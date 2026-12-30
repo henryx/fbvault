@@ -28,7 +28,7 @@ func TestDSN(t *testing.T) {
 		"/srv/data/my db.fdb": "/srv/data/my db.fdb",
 		"D:/data/a?b.fdb":     "/D:/data/a?b.fdb",
 	} {
-		u, err := url.Parse(New("[2001:db8::1]:3050", "back up", password).dsn(database))
+		u, err := url.Parse(New("[2001:db8::1]:3050", "back up", password, false).dsn(database))
 		require.NoError(t, err)
 		assert.Equal(t, path, u.Path)
 		assert.Equal(t, "[2001:db8::1]:3050", u.Host)
@@ -37,6 +37,7 @@ func TestDSN(t *testing.T) {
 		assert.Equal(t, password, got)
 		assert.Equal(t, "timezone=UTC", u.RawQuery)
 	}
+	assert.Contains(t, New("h:3050", "u", password, true).dsn("Sales"), "wire_crypt=required")
 }
 
 // The texts are of RDB$BACKUP_HISTORY in Firebird 3.0.14, and the results of

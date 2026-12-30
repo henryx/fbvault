@@ -49,8 +49,8 @@ func checkEngine(ctx context.Context) (err error) {
 
 // Pool holds the running servers. It is safe for concurrent use.
 type Pool struct {
-	mu        sync.Mutex // protects firebirds
-	firebirds map[string]*entry
+	mu        sync.Mutex        // protects firebirds
+	firebirds map[string]*entry // by name: a version, or one with another configuration
 }
 
 type entry struct {
@@ -67,15 +67,27 @@ func NewPool() *Pool {
 // Firebird returns the Firebird server of a version, one of Versions. The first
 // call starts it; if that fails, later calls return the same error.
 func (p *Pool) Firebird(ctx context.Context, version string) (*Firebird, error) {
+	return p.firebird(ctx, version, version, nil)
+}
+
+// Unencrypted is Firebird for another server, which never encrypts its
+// connections.
+func (p *Pool) Unencrypted(ctx context.Context, version string) (*Firebird, error) {
+	return p.firebird(ctx, version+" unencrypted", version, map[string]string{"WireCrypt": "Disabled"})
+}
+
+// firebird returns the server called name. The first call starts it, with conf
+// in its firebird.conf.
+func (p *Pool) firebird(ctx context.Context, name, version string, conf map[string]string) (*Firebird, error) {
 	p.mu.Lock()
-	e, ok := p.firebirds[version]
+	e, ok := p.firebirds[name]
 	if !ok {
 		e = &entry{}
-		p.firebirds[version] = e
+		p.firebirds[name] = e
 	}
 	p.mu.Unlock()
 
-	e.once.Do(func() { e.fb, e.err = startFirebird(ctx, version) })
+	e.once.Do(func() { e.fb, e.err = startFirebird(ctx, version, conf) })
 	return e.fb, e.err
 }
 
