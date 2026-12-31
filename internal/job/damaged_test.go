@@ -28,7 +28,9 @@ func TestDeleteWithDamaged(t *testing.T) {
 	assert.Equal(t, []string{full2}, listed(t, cfg, "Sales"))
 }
 
-func TestBackupWithDamaged(t *testing.T) {
+func TestBackupWithDamaged(t *testing.T) { withFakeTime(t, testBackupWithDamaged) }
+
+func testBackupWithDamaged(t *testing.T) {
 	cfg := backupConfig(t)
 	full1, _, full2 := addBackups(t, cfg, "Sales")
 	require.NoError(t, os.Truncate(filepath.Join(cfg.RepoPath, "backup", "fb01", "Sales", full2, "backup.json"), 0))
