@@ -80,7 +80,7 @@ func TestDelete(t *testing.T) {
 		backups = append(backups, b)
 	}
 	// A command that was killed left them.
-	folder := r.databaseFolder("fb01", "Sales")
+	folder := r.store.location(databaseFolder("fb01", "Sales"))
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, ".deleted", "a"), 0o750))
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, ".new"), 0o750))
 
@@ -95,5 +95,5 @@ func TestDelete(t *testing.T) {
 	require.Error(t, r.Delete(t.Context(), "fb01", backups[0]), "it is already deleted")
 	require.NoError(t, r.Delete(t.Context(), "fb01", backups[1]))
 	assert.NoDirExists(t, folder)
-	assert.DirExists(t, r.stanzaFolder("fb01"))
+	assert.DirExists(t, r.store.location(stanzaFolder("fb01")))
 }

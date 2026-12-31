@@ -16,12 +16,15 @@ import (
 // it, it deletes them too with cascade, and fails without. While the database
 // has damaged backups it deletes only those, since they may need the others.
 func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, database, id string, cascade bool) (err error) {
-	repository := repo.New(cfg.RepoPath)
-	held, err := lockStanza(logger, cfg, repository, "delete")
+	repository, err := openRepository(cfg)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, held.Release()) }()
+	ctx, release, err := lockStanza(ctx, logger, cfg, repository, "delete")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 
 	backups, err := readBackups(ctx, cfg, database)
 	damaged := repo.DamagedIn(err)
@@ -54,12 +57,15 @@ func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 // database or of all those of the stanza if database is empty. It deletes none
 // of a database that has a damaged one, and fails at the end.
 func Expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, database string) (err error) {
-	repository := repo.New(cfg.RepoPath)
-	held, err := lockStanza(logger, cfg, repository, "expire")
+	repository, err := openRepository(cfg)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, held.Release()) }()
+	ctx, release, err := lockStanza(ctx, logger, cfg, repository, "expire")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	return expire(ctx, logger, cfg, repository, database)
 }
 

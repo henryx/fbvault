@@ -54,7 +54,7 @@ func TestJobs(t *testing.T) {
 	assert.False(t, requested)
 
 	// As when the process dies: the lock goes, the record stays.
-	require.NoError(t, j.lock.Release())
+	require.NoError(t, j.lock.Release(t.Context()))
 	jobs, err = r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.Equal(t, []string{Interrupted, Completed}, []string{jobs[0].State, jobs[1].State})
@@ -77,16 +77,16 @@ func TestJobsKept(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, jobs, keptJobs)
 	assert.Equal(t, fmt.Sprint(keptJobs+4), jobs[0].Database)
-	entries, err := os.ReadDir(filepath.Join(r.path, "job", "fb01"))
+	entries, err := os.ReadDir(filepath.Join(r.store.location(""), "job", "fb01"))
 	require.NoError(t, err)
 	assert.Len(t, entries, keptJobs+1, "the jobs and the lock")
 }
 
 // inFuture renames the record of a job as if the clock had been ahead.
-func inFuture(t *testing.T, j *RunningJob, i int) {
+func inFuture(t *testing.T, r *Repo, j *RunningJob, i int) {
 	t.Helper()
 	name := time.Now().AddDate(1, 0, i).UTC().Format(jobTimeFormat)
-	require.NoError(t, os.Rename(filepath.Join(j.folder, j.name+jobExtension), filepath.Join(j.folder, name+jobExtension)))
+	require.NoError(t, os.Rename(filepath.Join(r.store.location(j.folder), j.name+jobExtension), filepath.Join(r.store.location(j.folder), name+jobExtension)))
 }
 
 func TestJobsAfterFutureOnes(t *testing.T) {
@@ -95,11 +95,11 @@ func TestJobsAfterFutureOnes(t *testing.T) {
 		j, err := r.StartJob(t.Context(), "fb01", "backup", "Future")
 		require.NoError(t, err)
 		if i == 0 {
-			require.NoError(t, j.lock.Release()) // it was killed
+			require.NoError(t, j.lock.Release(t.Context())) // it was killed
 		} else {
 			require.NoError(t, j.Finish(t.Context(), Completed, ""))
 		}
-		inFuture(t, j, i)
+		inFuture(t, r, j, i)
 	}
 	for range 2 {
 		j, err := r.StartJob(t.Context(), "fb01", "backup", "Now")
@@ -120,7 +120,7 @@ func TestJobsOfOldVersion(t *testing.T) {
 	r := New(t.TempDir())
 	j, err := r.StartJob(t.Context(), "fb01", "backup", "Sales")
 	require.NoError(t, err)
-	require.NoError(t, os.Truncate(filepath.Join(j.folder, runningLock), 0))
+	require.NoError(t, os.Truncate(filepath.Join(r.store.location(j.folder), runningLock), 0))
 	jobs, err := r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.Equal(t, Running, jobs[0].State)

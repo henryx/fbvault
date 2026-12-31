@@ -25,12 +25,15 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Sou
 	if cfg.Mode == repo.Archive && cfg.DataPath == "" && cfg.DataLocalPath != "" {
 		return fmt.Errorf("%w: data-path, which data-local-path needs", config.ErrMissing)
 	}
-	repository := repo.New(cfg.RepoPath)
-	held, err := lockStanza(logger, cfg, repository, "backup")
+	repository, err := openRepository(cfg)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, held.Release()) }()
+	ctx, release, err := lockStanza(ctx, logger, cfg, repository, "backup")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 
 	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err

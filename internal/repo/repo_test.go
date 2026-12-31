@@ -55,7 +55,7 @@ func TestNewFoldersAreSynced(t *testing.T) {
 			return err
 		}
 		require.NoError(t, add("1F", "Sales"))
-		unreadable(t, r.stanzaFolder("fb01"), func() {
+		unreadable(t, r.store.location(stanzaFolder("fb01")), func() {
 			require.NoError(t, add("2F", "Sales"), "nothing is new")
 			require.ErrorContains(t, add("1F", "HR"), "sync")
 		})

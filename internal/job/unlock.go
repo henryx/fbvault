@@ -26,7 +26,10 @@ const (
 // that command, which must run on this host, and kills it if it still runs after
 // timeout. Then it unlocks the databases that killed archive backups left locked.
 func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unlocker, force bool, timeout time.Duration) (err error) {
-	repository := repo.New(cfg.RepoPath)
+	repository, err := openRepository(cfg)
+	if err != nil {
+		return err
+	}
 	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err
 	}
@@ -40,8 +43,13 @@ func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unl
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, held.Release()) }()
+	defer func() { err = errors.Join(err, held.Release(ctx)) }()
+	ctx, cancel := held.Guard(ctx)
+	defer cancel()
 
+	if err := repository.ForgetRunning(ctx, cfg.Stanza); err != nil {
+		return err
+	}
 	databases, err := repository.LockedDatabases(ctx, cfg.Stanza)
 	if err != nil {
 		return err
@@ -58,13 +66,13 @@ func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unl
 	return errors.Join(failed...)
 }
 
-func lockForUnlock(logger *slog.Logger, cfg *config.Config, repository *repo.Repo) (*lock.Lock, error) {
-	return lockStanza(logger, cfg, repository, "stanza-unlock")
+func lockForUnlock(logger *slog.Logger, cfg *config.Config, repository *repo.Repo) (repo.Lock, error) {
+	return acquireStanza(logger, cfg, repository, "stanza-unlock")
 }
 
 // endOwner ends the process that has the lock of the stanza, and returns the
 // lock.
-func endOwner(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, timeout time.Duration) (*lock.Lock, error) {
+func endOwner(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, timeout time.Duration) (repo.Lock, error) {
 	path := lockPath(cfg, repository)
 	owner, err := lock.OwnerOf(path)
 	if err != nil {
@@ -135,7 +143,7 @@ var errStillRuns = errors.New("the command still has the lock")
 
 // waitForLock returns the lock of the stanza when its owner releases it, or
 // errStillRuns after limit. It fails if another command gets the lock first.
-func waitForLock(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, owner lock.Owner, limit time.Duration) (*lock.Lock, error) {
+func waitForLock(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, owner lock.Owner, limit time.Duration) (repo.Lock, error) {
 	deadline := time.After(limit)
 	for {
 		held, err := lockForUnlock(logger, cfg, repository)

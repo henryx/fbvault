@@ -4,16 +4,11 @@ package job
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
-	"fbvault/internal/lock"
-	"fbvault/internal/repo"
 )
 
 // Checker is what CreateStanza needs of the Firebird side of a stanza.
@@ -72,18 +67,21 @@ type Unlocker interface {
 // CreateStanza checks the server and the spool folder of a stanza, then creates
 // its folders in the repository. If they exist it keeps the backups they have.
 func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Checker) (err error) {
-	repository := repo.New(cfg.RepoPath)
+	repository, err := openRepository(cfg)
+	if err != nil {
+		return err
+	}
 	if cfg.LockPath == "" {
 		// The lock would create it too, but without a sync.
 		if err := repository.CreateLockFolder(ctx); err != nil {
 			return err
 		}
 	}
-	held, err := lockStanza(logger, cfg, repository, "stanza-create")
+	ctx, release, err := lockStanza(ctx, logger, cfg, repository, "stanza-create")
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, held.Release()) }()
+	defer func() { err = errors.Join(err, release()) }()
 
 	version, err := fb.Version(ctx)
 	if err != nil {
@@ -98,38 +96,4 @@ func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, 
 	}
 	logger.Info("stanza created", "stanza", cfg.Stanza, "server", version, "repo-path", cfg.RepoPath)
 	return nil
-}
-
-// lockStanza locks a stanza for a command. If another one has the lock, the
-// error is lock.ErrLocked and says which.
-func lockStanza(logger *slog.Logger, cfg *config.Config, repository *repo.Repo, command string) (*lock.Lock, error) {
-	path := lockPath(cfg, repository)
-	held, err := lock.Acquire(path)
-	if errors.Is(err, lock.ErrLocked) {
-		owner, ownerErr := lock.OwnerOf(path)
-		if ownerErr == nil && owner.PID != 0 {
-			err = fmt.Errorf("%w: %s on the host %s, PID %d", err, owner.Command, owner.Host, owner.PID)
-		}
-		err = errors.Join(err, ownerErr)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("stanza %s: %w", cfg.Stanza, err)
-	}
-	host, err := os.Hostname()
-	if err == nil {
-		err = held.SetOwner(lock.Owner{Command: command, Host: host, PID: os.Getpid()})
-	}
-	if err != nil {
-		// Only stanza-unlock needs it, and delete must work on a full disk.
-		logger.Warn("can't record which command locks the stanza", "error", err)
-	}
-	return held, nil
-}
-
-func lockPath(cfg *config.Config, repository *repo.Repo) string {
-	folder := cfg.LockPath
-	if folder == "" {
-		folder = repository.LockFolder()
-	}
-	return filepath.Join(folder, cfg.Stanza+".lock")
 }

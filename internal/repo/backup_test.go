@@ -83,7 +83,7 @@ func TestAdd(t *testing.T) {
 // FBVault 0.1.1 and earlier had no other mode.
 func TestBackupsWithoutMode(t *testing.T) {
 	r := New(t.TempDir())
-	folder := filepath.Join(r.databaseFolder("fb01", "Sales"), "20261217-150000F")
+	folder := filepath.Join(r.store.location(databaseFolder("fb01", "Sales")), "20261217-150000F")
 	require.NoError(t, os.MkdirAll(folder, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(folder, infoFile), []byte(`{"id": "20261217-150000F", "type": "full"}`), 0o600))
 	backups, err := r.Backups(t.Context(), "fb01", "Sales")
@@ -97,7 +97,7 @@ func TestAddFails(t *testing.T) {
 	b := Backup{ID: "20261217-150000F", Database: "Sales"}
 	_, err := r.Add(t.Context(), "fb01", b, storage.None, iotest.ErrReader(errors.New("read error")))
 	require.ErrorContains(t, err, "read error")
-	entries, err := os.ReadDir(r.databaseFolder("fb01", "Sales"))
+	entries, err := os.ReadDir(r.store.location(databaseFolder("fb01", "Sales")))
 	require.NoError(t, err)
 	assert.Empty(t, entries)
 }
@@ -108,7 +108,7 @@ func TestAddWithoutSync(t *testing.T) {
 		t.Skip("root can read every folder")
 	}
 	r := New(t.TempDir())
-	folder := r.databaseFolder("fb01", "Sales")
+	folder := r.store.location(databaseFolder("fb01", "Sales"))
 	require.NoError(t, os.MkdirAll(folder, 0o700))
 	require.NoError(t, os.Chmod(folder, 0o300))
 	_, err := r.Add(t.Context(), "fb01", Backup{ID: "1F", Database: "Sales", Type: Full}, "none", strings.NewReader("data"))
@@ -121,7 +121,7 @@ func TestAddWithoutSync(t *testing.T) {
 
 func TestBackupsWithoutDescription(t *testing.T) {
 	r := New(t.TempDir())
-	folder := filepath.Join(r.databaseFolder("fb01", "Sales"), "20261217-150000F")
+	folder := filepath.Join(r.store.location(databaseFolder("fb01", "Sales")), "20261217-150000F")
 	require.NoError(t, os.MkdirAll(folder, 0o750))
 	_, err := r.Backups(t.Context(), "fb01", "Sales")
 	require.ErrorContains(t, err, "20261217-150000F")

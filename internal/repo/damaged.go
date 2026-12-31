@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"path/filepath"
+	"path"
 	"strings"
 )
 
@@ -48,11 +48,11 @@ func damagedError(files []Damaged) error {
 	return &DamagedError{Files: files}
 }
 
-func damagedBackup(folder, id string, err error) Damaged {
-	name := filepath.Base(folder)
+func (r *Repo) damagedBackup(folder, id string, err error) Damaged {
+	name := path.Base(folder)
 	database, unescapeErr := url.PathUnescape(name) // the reverse of folderName
 	if unescapeErr != nil {
 		database = name // not a folder of FBVault
 	}
-	return Damaged{Database: database, ID: id, Path: filepath.Join(folder, id, infoFile), Err: err}
+	return Damaged{Database: database, ID: id, Path: r.store.location(path.Join(folder, id, infoFile)), Err: err}
 }

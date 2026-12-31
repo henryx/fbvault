@@ -11,7 +11,7 @@ import (
 
 func writeInfo(t *testing.T, r *Repo, database, id, content string) string {
 	t.Helper()
-	path := filepath.Join(r.databaseFolder("fb01", database), id, infoFile)
+	path := filepath.Join(r.store.location(databaseFolder("fb01", database)), id, infoFile)
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	return path
@@ -62,7 +62,7 @@ func TestStrayFile(t *testing.T) {
 	r := New(t.TempDir())
 	writeInfo(t, r, "Sales", "F1", `{"id": "F1", "type": "full"}`)
 	elsewhere := filepath.Dir(writeInfo(t, r, "HR", "F2", `{"id": "F2", "type": "full"}`))
-	folder := r.databaseFolder("fb01", "Sales")
+	folder := r.store.location(databaseFolder("fb01", "Sales"))
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "notes.txt"), nil, 0o600))
 	require.NoError(t, os.Symlink(elsewhere, filepath.Join(folder, "F2")))
 
@@ -76,10 +76,10 @@ func TestDamagedJobs(t *testing.T) {
 	// It was killed: its record says that it is running.
 	killed, err := r.StartJob(t.Context(), "fb01", "backup", "Sales")
 	require.NoError(t, err)
-	require.NoError(t, killed.lock.Release())
+	require.NoError(t, killed.lock.Release(t.Context()))
 	j, err := r.StartJob(t.Context(), "fb01", "backup", "Sales")
 	require.NoError(t, err)
-	path := filepath.Join(r.jobFolder("fb01"), j.name+jobExtension)
+	path := filepath.Join(r.store.location(jobFolder("fb01")), j.name+jobExtension)
 	require.NoError(t, os.Truncate(path, 0))
 
 	// The lock is of the damaged one.
