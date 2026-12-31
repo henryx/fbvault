@@ -70,8 +70,9 @@ test-integration: ## Run integration tests against Firebird containers (started 
 
 # Extra `go test` flags of `test-e2e`, such as E2E_FLAGS='-run TestBackup'.
 E2E_FLAGS ?=
-# The timeout leaves time to pull the images.
-E2E_TEST := $(GO) test -C $(E2E_DIR) -race -tags e2e -count=1 -timeout 30m
+# The timeout leaves time to pull the images. The tests mostly wait, so more of
+# them than the processors can run together.
+E2E_TEST := $(GO) test -C $(E2E_DIR) -race -tags e2e -count=1 -parallel 16 -timeout 30m
 
 .PHONY: test-e2e
 test-e2e: build ## Build the binary and run e2e tests against Firebird containers (started and removed by the tests; needs docker)
