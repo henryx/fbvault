@@ -23,6 +23,7 @@ flowchart TD
         agent["internal/agent/<br>connection between the repository and an agent, both sides"]
         firebird["internal/firebird/<br>Services API and SQL of the server"]
         repo["internal/repo/<br>layout of the repository"]
+        s3["internal/s3/<br>client of S3, with only the standard library"]
         storage["internal/storage/<br>compressed files with checksums"]
         lock["internal/lock/<br>stanza lock"]
     end
