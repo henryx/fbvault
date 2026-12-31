@@ -15,6 +15,9 @@ import (
 
 // openRepository returns the repository of the settings.
 func openRepository(cfg *config.Config) (*repo.Repo, error) {
+	if cfg.S3 != nil {
+		return nil, errors.New("a repository on S3 is not supported yet")
+	}
 	return repo.New(cfg.RepoPath), nil
 }
 

@@ -11,7 +11,7 @@ fbvault \- back up and restore Firebird databases
 FBVault makes full, differential and incremental backups of Firebird databases with
 .BR nbackup ,
 through the Services API of the server, and keeps them in a repository:
-a folder that only FBVault uses.
+a folder that only FBVault uses, or a part of an S3 bucket.
 It can also make logical backups, with
 .BR gbak ,
 and copies of the database file.
@@ -145,6 +145,7 @@ If a command has the lock, it fails and says which one.
 \fB\-f, \-\-force\fR
 End that command.
 It must run on the same host, as the same user unless this one is root.
+If the lock is in an S3 bucket, it asks the command to stop, on any host.
 .TP
 \fB\-t, \-\-timeout\fR \fIDURATION\fR
 With
@@ -258,13 +259,55 @@ The default is
 A folder for the lock of the stanza.
 By default it is in the repository.
 .TP
-\fB\-T, \-\-repo\-type\fR \fBlocal\fR
-Where the repository is: only a local folder.
+\fB\-T, \-\-repo\-type\fR \fBlocal\fR|\fBs3\fR
+Where the repository is: a local folder, or a bucket of Amazon S3 or of a
+compatible server.
+The default is
+.BR local .
 .TP
 \fB\-R, \-\-repo\-path\fR \fIPATH\fR
 The repository folder.
 The default is
 .IR /var/lib/fbvault .
+With
+.BR "\-\-repo\-type s3" ,
+the prefix of the objects in the bucket, by default
+.IR / .
+.TP
+\fB\-\-repo\-s3\-bucket\fR \fINAME\fR
+The bucket, which must exist.
+This and the other settings of S3 are only for
+.BR "\-\-repo\-type s3" ,
+which requires the bucket, the region and the two keys.
+.TP
+\fB\-\-repo\-s3\-endpoint\fR \fIURL\fR
+The server, as https://\fIHOST\fR[:\fIPORT\fR].
+The default is that of Amazon S3 for the region.
+With http:// the backups are not encrypted on the network.
+.TP
+\fB\-\-repo\-s3\-region\fR \fIREGION\fR
+The region of the bucket.
+.TP
+\fB\-\-repo\-s3\-uri\-style\fR \fBhost\fR|\fBpath\fR
+Where the URLs have the bucket: in the name of the host, or in the path, which
+compatible servers usually need.
+The default is
+.BR host .
+.TP
+\fB\-\-repo\-s3\-key\fR \fIKEY\fR
+The access key.
+.TP
+\fB\-\-repo\-s3\-key\-secret\fR \fISECRET\fR
+The secret key.
+Give it as
+.BR \-\-sql\-password .
+.TP
+\fB\-\-repo\-s3\-ca\-file\fR \fIFILE\fR
+The CA that signs the certificate of the server.
+By default, those of the system.
+.TP
+\fB\-\-repo\-s3\-verify\-tls=false\fR
+Don't check the certificate of the server, which is not safe.
 .TP
 \fB\-F, \-\-repo\-retention\-full\fR \fIN\fR
 How many full backups of each database

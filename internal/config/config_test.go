@@ -104,7 +104,7 @@ func TestParseFileErrors(t *testing.T) {
 		{"repo is not a table", "[stanza.fb01]\nrepo = \"/srv\"", "stanza.fb01.repo must be a table"},
 		{"not a string", "[stanza.fb01]\nspool-path = 1", "[stanza.fb01] spool-path: must be a string"},
 		{"empty", "[stanza.fb01]\nspool-path = \"\"", "[stanza.fb01] spool-path: must not be empty"},
-		{"unknown repository type", "[stanza.fb01.repo]\ntype = \"s3\"", `[stanza.fb01.repo] type: must be one of local, not "s3"`},
+		{"unknown repository type", "[stanza.fb01.repo]\ntype = \"ftp\"", `[stanza.fb01.repo] type: must be one of local, s3, not "ftp"`},
 		{"no backup to keep", "[stanza.fb01.repo]\nretention-full = 0", `[stanza.fb01.repo] retention-full: must be a number, 1 or more, not "0"`},
 		{"not a number", "[stanza.fb01.repo]\nretention-full = \"4\"", "[stanza.fb01.repo] retention-full: must be a number"},
 		{"not a boolean", "[stanza.fb01.repo]\nexpire-auto = \"true\"", "[stanza.fb01.repo] expire-auto: must be true or false, without quotes"},

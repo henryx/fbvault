@@ -18,9 +18,15 @@ func TestManPage(t *testing.T) {
 	require.NoError(t, err)
 	page := strings.ReplaceAll(string(data), `\-`, "-")
 	_, parser := parse(t, "version")
+	name := func(f *kong.Flag) string {
+		if f.Short == 0 {
+			return "\\fB--" + f.Name
+		}
+		return "-" + string(f.Short) + ", --" + f.Name
+	}
 	flags := func(where string, flags []*kong.Flag) {
 		for _, f := range flags {
-			want := "-" + string(f.Short) + ", --" + f.Name
+			want := name(f)
 			assert.Contains(t, page, want, "%s: %s is not in the man page", where, want)
 		}
 	}
@@ -32,7 +38,7 @@ func TestManPage(t *testing.T) {
 		}
 		section, _, _ = strings.Cut(section, "\n.S")
 		for _, f := range command.Flags {
-			want := "-" + string(f.Short) + ", --" + f.Name
+			want := name(f)
 			assert.Contains(t, section, want, "%s: %s is not in the man page", command.Name, want)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"unicode"
 
@@ -28,6 +29,10 @@ func TestShortFlags(t *testing.T) {
 	_, parser := parse(t, "version")
 	for _, flag := range parser.Model.Flags {
 		if flag.Name == "help" {
+			continue
+		}
+		if strings.HasPrefix(flag.Name, "repo-s3-") {
+			assert.Zero(t, flag.Short, "--%s: there are no letters left for them", flag.Name)
 			continue
 		}
 		assert.True(t, unicode.IsUpper(flag.Short), "global flag --%s has the short form %q", flag.Name, flag.Short)

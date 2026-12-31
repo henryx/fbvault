@@ -138,7 +138,7 @@ func TestWrongCommandLine(t *testing.T) {
 		{"wrong log level", []string{"--log-level", "loud", "version"}, "--log-level"},
 		{"wrong mode", []string{"--mode", "hot", "version"}, "--mode"},
 		{"wrong compression", []string{"--compress-type", "rar", "version"}, "--compress-type"},
-		{"wrong repository type", []string{"--repo-type", "s3", "version"}, "--repo-type"},
+		{"wrong repository type", []string{"--repo-type", "ftp", "version"}, "--repo-type"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

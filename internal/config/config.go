@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"fbvault/internal/s3"
 )
 
 // DefaultFile is the configuration file read when no other is named.
@@ -43,9 +45,10 @@ type Config struct {
 	CompressType   string
 	LockPath       string // empty: in the repository
 	RepoType       string
-	RepoPath       string
-	RetentionFull  int  // how many full backups of a database to keep; 0: all
-	ExpireAuto     bool // expire the old backups after each backup
+	RepoPath       string // a folder, or with RepoS3 the prefix of the objects
+	S3             *S3    // nil if the repository is local
+	RetentionFull  int    // how many full backups of a database to keep; 0: all
+	ExpireAuto     bool   // expire the old backups after each backup
 }
 
 // LogValue returns the settings to log, without the password and the key.
@@ -65,6 +68,9 @@ func (c *Config) LogValue() slog.Value {
 		slog.String("repo-path", c.RepoPath),
 		slog.Int("repo-retention-full", c.RetentionFull),
 		slog.Bool("repo-expire-auto", c.ExpireAuto),
+	}
+	if c.S3 != nil {
+		attrs = append(attrs, c.S3.logAttrs()...)
 	}
 	if c.Agent != nil {
 		attrs = append(attrs, c.Agent.logAttrs("agent-")...)
@@ -160,6 +166,14 @@ const (
 	lockPath       = "lock-path"
 	repoType       = "repo-type"
 	repoPath       = "repo-path"
+	s3Bucket       = "repo-s3-bucket"
+	s3Endpoint     = "repo-s3-endpoint"
+	s3Region       = "repo-s3-region"
+	s3URIStyle     = "repo-s3-uri-style"
+	s3Key          = "repo-s3-key"
+	s3KeySecret    = "repo-s3-key-secret" //nolint:gosec // the name of the setting
+	s3CAFile       = "repo-s3-ca-file"
+	s3VerifyTLS    = "repo-s3-verify-tls"
 	retentionFull  = "repo-retention-full"
 	expireAuto     = "repo-expire-auto"
 	stanzaKey      = "stanza-key"
@@ -195,8 +209,16 @@ func settings() []setting {
 		{name: dataLocalPath, served: true},
 		{name: compressType, fallback: "none", check: oneOf("zst", "gz", "none")},
 		{name: lockPath},
-		{name: repoType, fallback: "local", check: oneOf("local")},
+		{name: repoType, fallback: RepoLocal, check: oneOf(RepoLocal, RepoS3)},
 		{name: repoPath, fallback: "/var/lib/fbvault"},
+		{name: s3Bucket, check: checkBucket},
+		{name: s3Endpoint, check: func(s string) error { _, err := s3.ParseEndpoint(s); return err }},
+		{name: s3Region, check: checkRegion},
+		{name: s3URIStyle, fallback: s3.HostStyle, check: oneOf(s3.HostStyle, s3.PathStyle)},
+		{name: s3Key},
+		{name: s3KeySecret},
+		{name: s3CAFile},
+		{name: s3VerifyTLS, fallback: "true", boolean: true, check: oneOf("true", "false")},
 		{name: retentionFull, number: true, check: func(s string) error { _, err := parseCount(s); return err }},
 		{name: expireAuto, fallback: "false", boolean: true, check: oneOf("true", "false")},
 		{name: stanzaKey, served: true, check: checkKey},
@@ -326,11 +348,19 @@ func Load(ctx context.Context, src Sources, uses Uses) (*Config, error) {
 	if err != nil {
 		return nil, file.wrap(err)
 	}
-	if err := checkSides(origins(all, src, given, fromFile)); err != nil {
+	from := origins(all, src, given, fromFile)
+	if err := checkSides(from); err != nil {
 		return nil, err
 	}
 	values := merge(all, given, fromFile)
-	if err := checkMissing(values, needed(uses, values[agentAddress] != "")...); err != nil {
+	if err := checkRepoType(values, from); err != nil {
+		return nil, err
+	}
+	names := needed(uses, values[agentAddress] != "")
+	if values[repoType] == RepoS3 {
+		names = append(names, s3Bucket, s3Region, s3Key, s3KeySecret)
+	}
+	if err := checkMissing(values, names...); err != nil {
 		return nil, err
 	}
 	return build(values)
@@ -441,6 +471,9 @@ func build(values map[string]string) (*Config, error) {
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(values[logLevel])); err != nil {
 		return nil, fmt.Errorf("%s: %w", logLevel, err)
+	}
+	if c.RepoType == RepoS3 {
+		c.S3 = buildS3(values)
 	}
 	var err error
 	if dsn := values[sqlDSN]; dsn != "" {
