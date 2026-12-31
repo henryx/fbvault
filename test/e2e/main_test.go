@@ -29,6 +29,7 @@ func TestMain(m *testing.M) {
 // skipped without services, unless they are required.
 func eachFirebird(t *testing.T, test func(t *testing.T, fb *services.Firebird)) {
 	t.Helper()
+	t.Parallel()
 	for _, version := range services.Versions() {
 		t.Run("firebird-"+version, func(t *testing.T) {
 			t.Parallel()

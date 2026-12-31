@@ -177,6 +177,7 @@ func startHanging(t *testing.T, args []string) *exec.Cmd {
 }
 
 func TestStanzaLock(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name string
 		args func(t *testing.T) []string

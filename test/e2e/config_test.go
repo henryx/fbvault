@@ -59,6 +59,7 @@ func logged(t *testing.T, r result, setting, value string) {
 
 // Each setting comes from the flag, then the variable, the file and the default.
 func TestSettingPrecedence(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name            string
 		short           string
@@ -93,6 +94,7 @@ func TestSettingPrecedence(t *testing.T) {
 
 // Unlike the other settings, the flag needs no value.
 func TestExpireAutoPrecedence(t *testing.T) {
+	t.Parallel()
 	const name = "repo-expire-auto"
 	config := writeConfig(t, strings.Replace(validConfig, "retention-full = 7", "retention-full = 7\nexpire-auto = true", 1))
 	args := []string{"-C", config, "-N", "fb01", "backup", "--db", "Sales"}
@@ -107,6 +109,7 @@ func TestExpireAutoPrecedence(t *testing.T) {
 }
 
 func TestStanzaPrecedence(t *testing.T) {
+	t.Parallel()
 	config := writeConfig(t, validConfig)
 	args := []string{"-C", config, "backup", "--db", "Sales"}
 	env := []string{"FBVAULT_STANZA=fb02"}
@@ -115,6 +118,7 @@ func TestStanzaPrecedence(t *testing.T) {
 }
 
 func TestLogLevelPrecedence(t *testing.T) {
+	t.Parallel()
 	config := writeConfig(t, validConfig)
 	args := []string{"-C", config, "-N", "fb01", "backup", "--db", "Sales"}
 	debug := func(r result) bool { return strings.Contains(r.stderr, "level=DEBUG") }
@@ -125,6 +129,7 @@ func TestLogLevelPrecedence(t *testing.T) {
 }
 
 func TestSettingDefaults(t *testing.T) {
+	t.Parallel()
 	config := writeConfig(t, validConfig)
 	r := fbvault(t, "-C", config, "-N", "fb02", "backup", "--db", "Sales")
 	logged(t, r, "sql-dsn", "other@db2.example.com:3050")
@@ -137,6 +142,7 @@ func TestSettingDefaults(t *testing.T) {
 }
 
 func TestStanzaNotInFile(t *testing.T) {
+	t.Parallel()
 	env := []string{"FBVAULT_SQL_PASSWORD=" + password, "FBVAULT_SPOOL_PATH=/env/spool"}
 	args := []string{"-V", "debug", "-N", "fb03", "-D", "flag@db.example.com", "backup", "--db", "Sales"}
 
@@ -152,6 +158,7 @@ func TestStanzaNotInFile(t *testing.T) {
 }
 
 func TestWrongConfiguration(t *testing.T) {
+	t.Parallel()
 	const stanza = "[stanza.fb01]\nsql-dsn = \"u@h\"\nspool-path = \"/s\"\n"
 	tests := []struct {
 		name   string
@@ -193,6 +200,7 @@ func TestWrongConfiguration(t *testing.T) {
 }
 
 func TestMissingConfigFile(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "missing.toml")
 	r := fbvault(t, "-C", file, "-N", "fb01", "-D", "u@h", "-P", "/s", "backup", "--db", "Sales")
 	assert.Equal(t, 2, r.code)
@@ -205,6 +213,7 @@ func TestMissingConfigFile(t *testing.T) {
 
 // They work without a configuration, or with a wrong one.
 func TestCommandsWithoutConfiguration(t *testing.T) {
+	t.Parallel()
 	config := writeConfig(t, "not TOML")
 	for _, command := range []string{"version", "help"} {
 		assert.Equal(t, 0, fbvault(t, "-C", config, command).code, command)
