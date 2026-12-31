@@ -162,6 +162,10 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
   was tested, and `Refs #N`. Merge it only when asked, after its CI has passed. The release commit (see Releasing) is the only
   exception.
 - Run `make fmt vet lint test` before proposing a commit.
+- Avoid large commits: split a change into small ones, each with one purpose, that build and pass `make vet lint test` on their
+  own. Keep apart what is mechanical (renames, moved code, new signatures), refactoring without a change of behaviour, and the
+  new behaviour with its tests, documentation and changelog. Plan the split before writing the code; if a commit still touches
+  many files, its message says why.
 - Use `area: description` format to write commit messages, as similar way of Git project.
 - Record every user-visible change in `CHANGELOG.md` under `## [Unreleased]` ([Keep a Changelog](https://keepachangelog.com/) format: Added,
   Changed, Deprecated, Removed, Fixed, Security), in the same commit as the change. A fix or change to something not
