@@ -114,10 +114,12 @@ func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error 
 	if err != nil {
 		return err
 	}
-	if len(jobs) == 0 || jobs[0].State != repo.Running {
+	// Not always the first: the clock may have been ahead once.
+	i := slices.IndexFunc(jobs, func(j repo.Job) bool { return j.State == repo.Running })
+	if i < 0 {
 		return fmt.Errorf("no backup or restore of the stanza %s is running", cfg.Stanza)
 	}
-	target := jobs[0]
+	target := jobs[i]
 	repository := repo.New(cfg.RepoPath)
 	if err := repository.RequestCancel(cfg.Stanza, target); err != nil {
 		return err
