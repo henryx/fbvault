@@ -47,6 +47,7 @@ flowchart TD
     job --> lock
     job --> firebird
     job --> storage
+    job --> s3
     config --> s3
     job -.-> local
     local --> config

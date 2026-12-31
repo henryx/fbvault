@@ -53,6 +53,8 @@ func track(ctx context.Context, logger *slog.Logger, cfg *config.Config, reposit
 
 	state, message := repo.Completed, ""
 	switch {
+	case cancelled && errors.Is(context.Cause(ctx), repo.ErrLostLock):
+		state, message = repo.Failed, repo.ErrLostLock.Error()
 	case cancelled:
 		state, message = repo.Cancelled, running.Message()
 		err = fmt.Errorf("cancelled (%s): %w", message, err)

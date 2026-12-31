@@ -53,6 +53,10 @@ func Run(ctx context.Context, args []string, version string, lookupEnv func(stri
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	logger.Debug("run command", "command", name, "version", version, "settings", cfg)
 
+	if cfg, ok := cfg.(*config.Config); ok && cfg.S3 != nil {
+		warnUnsafe(logger, cfg.S3)
+	}
+
 	parsed.Bind(logger, cfg, buildVersion(version))
 	parsed.BindTo(ctx, (*context.Context)(nil))
 	parsed.BindTo(stdout, (*io.Writer)(nil))
@@ -65,6 +69,17 @@ func Run(ctx context.Context, args []string, version string, lookupEnv func(stri
 		return exitFailed
 	}
 	return exitOK
+}
+
+// warnUnsafe warns if others on the network can read the backups, or pretend to
+// be the S3 server.
+func warnUnsafe(logger *slog.Logger, cfg *config.S3) {
+	switch {
+	case strings.HasPrefix(cfg.Endpoint, "http://"):
+		logger.Warn("the connection to the S3 server is not encrypted: others on the network can read the backups", "repo-s3-endpoint", cfg.Endpoint)
+	case !cfg.VerifyTLS:
+		logger.Warn("the certificate of the S3 server is not checked: others on the network can pretend to be that server", "repo-s3-verify-tls", false)
+	}
 }
 
 // loadConfig returns the settings of a command: a *config.AgentConfig for agent
