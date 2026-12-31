@@ -68,15 +68,16 @@ test-integration: ## Run integration tests against Firebird containers (started 
 	$(GO) build -C $(E2E_DIR) -o '$(abspath $(BIN_DIR)/withservices)' ./cmd/withservices
 	$(BIN_DIR)/withservices $(GO) test -race -tags integration -count=1 ./...
 
-# Extra `go test` flags of `test-e2e`, such as E2E_FLAGS='-run TestBackup'.
+# Extra `go test` flags of the e2e tests, such as E2E_FLAGS='-run TestBackup'. CI
+# sets -v, to show each test and its time.
 E2E_FLAGS ?=
 # The timeout leaves time to pull the images. The tests mostly wait, so more of
 # them than the processors can run together.
-E2E_TEST := $(GO) test -C $(E2E_DIR) -race -tags e2e -count=1 -parallel 16 -timeout 30m
+E2E_TEST := $(GO) test -C $(E2E_DIR) -race -tags e2e -count=1 -parallel 16 -timeout 30m $(E2E_FLAGS)
 
 .PHONY: test-e2e
 test-e2e: build ## Build the binary and run e2e tests against Firebird containers (started and removed by the tests; needs docker)
-	TEST_BIN='$(abspath $(BIN_DIR)/$(BINARY))' $(E2E_TEST) $(E2E_FLAGS) ./...
+	TEST_BIN='$(abspath $(BIN_DIR)/$(BINARY))' $(E2E_TEST) ./...
 
 .PHONY: test-image
 test-image: docker-build build ## Build the container image and run its e2e tests against Firebird containers

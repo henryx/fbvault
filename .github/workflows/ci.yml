@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  E2E_FLAGS: -v # the log shows each e2e test, and how long it took
+
 # A new push to a pull request cancels its previous run; runs of main and of
 # tags finish.
 concurrency:
