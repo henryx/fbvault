@@ -28,25 +28,33 @@ func Read(ctx context.Context, folder string, stored File, dst io.Writer) (err e
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 
+	if err := Decode(ctx, file, stored, dst); err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	return nil
+}
+
+// Decode is Read for the data of a stored file, src.
+func Decode(ctx context.Context, src io.Reader, stored File, dst io.Writer) error {
 	sum := sha256.New()
-	src := io.TeeReader(contextReader{ctx, file}, sum)
-	size, copyErr := decompress(dst, src, stored.CompressType)
+	all := io.TeeReader(contextReader{ctx, src}, sum)
+	size, copyErr := decompress(dst, all, stored.CompressType)
 	if copyErr != nil && ctx.Err() != nil {
-		return fmt.Errorf("read %s: %w", path, ctx.Err())
+		return ctx.Err()
 	}
 	// Read what the decompressor left, for the checksum: a damaged file can end
 	// early, and a wrong checksum tells more than an error of the decompressor.
-	if _, err := io.Copy(io.Discard, src); err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
+	if _, err := io.Copy(io.Discard, all); err != nil {
+		return err
 	}
 	if hex.EncodeToString(sum.Sum(nil)) != stored.SHA256 {
-		return fmt.Errorf("read %s: %w", path, ErrChecksum)
+		return ErrChecksum
 	}
 	if copyErr != nil {
-		return fmt.Errorf("read %s: %w", path, copyErr)
+		return copyErr
 	}
 	if size != stored.Size {
-		return fmt.Errorf("read %s: it has %d bytes of data instead of %d", path, size, stored.Size)
+		return fmt.Errorf("it has %d bytes of data instead of %d", size, stored.Size)
 	}
 	return nil
 }

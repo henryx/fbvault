@@ -119,15 +119,30 @@ func receive(ctx context.Context, dst io.Writer, src Compressed) (Digest, error)
 	return sent, nil
 }
 
+// FileName returns the name of a file with the extension of its compression.
+func FileName(name, compressType string) string {
+	if compressType == None {
+		return name
+	}
+	return name + "." + compressType
+}
+
+// Encode writes src to dst, compressed. If src is Compressed, it must be so with
+// compressType, and Encode checks it and writes it as it is. When it returns, it
+// doesn't use dst any more.
+func Encode(ctx context.Context, dst io.Writer, compressType string, src io.Reader) (Digest, error) {
+	if compressed, ok := src.(Compressed); ok {
+		return receive(ctx, dst, compressed)
+	}
+	return Compress(ctx, dst, compressType, src)
+}
+
 // Write stores src in a new file of folder, called name and the extension of
 // the compression. If src is Compressed, it must be so with compressType, and
 // is stored as it is. When Write returns without an error, the data is on the
 // disk.
 func Write(ctx context.Context, folder, name, compressType string, src io.Reader) (_ File, err error) {
-	stored := File{Name: name, CompressType: compressType}
-	if compressType != None {
-		stored.Name += "." + compressType
-	}
+	stored := File{Name: FileName(name, compressType), CompressType: compressType}
 	path := filepath.Join(folder, stored.Name)
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640) //nolint:gosec // in the repository
 	if err != nil {
@@ -139,12 +154,7 @@ func Write(ctx context.Context, folder, name, compressType string, src io.Reader
 		}
 	}()
 
-	var digest Digest
-	if compressed, ok := src.(Compressed); ok {
-		digest, err = receive(ctx, file, compressed)
-	} else {
-		digest, err = Compress(ctx, file, compressType, src)
-	}
+	digest, err := Encode(ctx, file, compressType, src)
 	if err != nil {
 		return File{}, fmt.Errorf("write %s: %w", path, err)
 	}
