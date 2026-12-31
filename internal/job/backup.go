@@ -235,7 +235,7 @@ func requireStanza(ctx context.Context, cfg *config.Config, repository *repo.Rep
 		return err
 	}
 	if !exists {
-		return fmt.Errorf("the stanza %s is not in the repository %s: run stanza-create", cfg.Stanza, cfg.RepoPath)
+		return fmt.Errorf("the stanza %s is not in the repository %s: run stanza-create", cfg.Stanza, repositoryName(cfg))
 	}
 	return nil
 }

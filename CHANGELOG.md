@@ -11,6 +11,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 - The setting `sql-encryption`: with `required`, FBVault refuses a connection to the Firebird server that is not encrypted. The
   default, `enabled`, encrypts if the server can, as before.
+- The repository can be in a bucket of Amazon S3, or of a compatible server such as MinIO, with `repo-type = "s3"` and the settings
+  `repo-s3-*`. All the commands work with it, also through an agent.
 
 ### Fixed
 

@@ -17,6 +17,8 @@ import (
 
 const (
 	lockPoll = 50 * time.Millisecond
+	// bucketPoll is lockPoll for a lock in a bucket: each time is a request.
+	bucketPoll = time.Second
 	// killLimit is how long a killed process may take to end. It is longer only
 	// if the system can't end it, for example while it waits for a network share.
 	killLimit = 10 * time.Second
@@ -24,7 +26,8 @@ const (
 
 // Unlock frees a stanza. If a command has its lock, it fails; with force it ends
 // that command, which must run on this host, and kills it if it still runs after
-// timeout. Then it unlocks the databases that killed archive backups left locked.
+// timeout. If the lock is in a bucket, it asks the command to stop instead, on
+// any host, and takes the lock after timeout. Then it unlocks the databases that killed archive backups left locked.
 func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unlocker, force bool, timeout time.Duration) (err error) {
 	repository, err := openRepository(cfg)
 	if err != nil {
@@ -33,12 +36,16 @@ func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unl
 	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err
 	}
-	held, err := lockForUnlock(logger, cfg, repository)
+	held, err := lockForUnlock(ctx, logger, cfg, repository)
 	if errors.Is(err, lock.ErrLocked) {
 		if !force {
 			return fmt.Errorf("%w: to end it, use --force", err)
 		}
-		held, err = endOwner(ctx, logger, cfg, repository, timeout)
+		if inBucket(cfg) {
+			held, err = evictOwner(ctx, logger, cfg, repository, timeout)
+		} else {
+			held, err = endOwner(ctx, logger, cfg, repository, timeout)
+		}
 	}
 	if err != nil {
 		return err
@@ -66,8 +73,47 @@ func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unl
 	return errors.Join(failed...)
 }
 
-func lockForUnlock(logger *slog.Logger, cfg *config.Config, repository *repo.Repo) (repo.Lock, error) {
-	return acquireStanza(logger, cfg, repository, "stanza-unlock")
+func lockForUnlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo) (repo.Lock, error) {
+	return acquireStanza(ctx, logger, cfg, repository, unlockCommand)
+}
+
+const unlockCommand = "stanza-unlock"
+
+// evictOwner asks the command that has the lock of the stanza in the bucket to
+// stop, on any host, and returns the lock when that releases it, or takes it
+// after timeout. The command then finds that it has lost the lock, and stops.
+func evictOwner(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, timeout time.Duration) (repo.Lock, error) {
+	owner, err := repository.LockOwner(ctx, cfg.Stanza)
+	if err != nil {
+		return nil, err
+	}
+	token, err := repository.AskToStop(ctx, cfg.Stanza)
+	if err != nil {
+		return nil, fmt.Errorf("ask the command to stop: %w", err)
+	}
+	logger.Info("ending the command", "command", owner.Command, "host", owner.Host, "pid", owner.PID, "timeout", timeout)
+	deadline := time.After(timeout)
+	for {
+		held, err := lockForUnlock(ctx, logger, cfg, repository)
+		if !errors.Is(err, lock.ErrLocked) {
+			return held, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for the end of the command: %w", ctx.Err())
+		case <-deadline:
+		case <-time.After(bucketPoll):
+			continue
+		}
+		break
+	}
+	logger.Warn("taking the lock from the command, which stops when it finds out", "command", owner.Command, "host", owner.Host, "pid", owner.PID)
+	host, err := os.Hostname()
+	if err != nil {
+		return nil, fmt.Errorf("find the name of this host: %w", err)
+	}
+	// Only from that command: another one may have got the lock since.
+	return repository.EvictLock(ctx, cfg.Stanza, lock.Owner{Command: unlockCommand, Host: host, PID: os.Getpid()}, token)
 }
 
 // endOwner ends the process that has the lock of the stanza, and returns the
@@ -104,7 +150,7 @@ func endOwner(ctx context.Context, logger *slog.Logger, cfg *config.Config, repo
 	}
 	if !isOwner {
 		// It may have ended just now.
-		held, err := lockForUnlock(logger, cfg, repository)
+		held, err := lockForUnlock(ctx, logger, cfg, repository)
 		if errors.Is(err, lock.ErrLocked) {
 			err = fmt.Errorf("%w: no such process has the lock here: it may be in a container: stop that, or run stanza-unlock in it", err)
 		}
@@ -146,7 +192,7 @@ var errStillRuns = errors.New("the command still has the lock")
 func waitForLock(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, owner lock.Owner, limit time.Duration) (repo.Lock, error) {
 	deadline := time.After(limit)
 	for {
-		held, err := lockForUnlock(logger, cfg, repository)
+		held, err := lockForUnlock(ctx, logger, cfg, repository)
 		if !errors.Is(err, lock.ErrLocked) {
 			return held, err
 		}

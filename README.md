@@ -8,6 +8,7 @@ FBVault is a tool that backs up and restores Firebird databases, inspired from [
 
 - Backs up and restores a Firebird database: full, differential and incremental backups, restores of a backup chain, and logical backups and file copies
 - Works with a Firebird server on another machine through an [agent](#agents), without a shared folder
+- Keeps the backups in a local folder, or in a bucket of [Amazon S3](#repository-on-s3) or of a compatible server
 - Reports the status of backups and restores, and lists the backups in the repository and the backup history Firebird keeps
 - Checks that the backups in the repository are not damaged
 - Cancels running jobs, frees a stanza that a stuck command keeps locked, deletes backups, and expires the old ones
@@ -140,6 +141,31 @@ A file that someone left in the folder of a stanza or of a database is not a bac
 
 Damage to the data of a backup is found by its checksum, when [`verify`](#verify) or `restore` reads it.
 
+### Repository on S3
+
+With `repo-type = "s3"` the repository is in a bucket of Amazon S3, or of a compatible server such as MinIO:
+
+```toml
+[stanza.fb01.repo]
+type = "s3"
+path = "/fbvault"
+s3-bucket = "backups"
+s3-endpoint = "https://minio.example.com:9000"
+s3-region = "us-east-1"
+s3-uri-style = "path"
+s3-key = "ACCESS-KEY"
+s3-key-secret = "SECRET-KEY"
+s3-ca-file = "/etc/fbvault/tls/s3-ca.crt"
+```
+
+The bucket must exist. For Amazon S3, leave out `s3-endpoint`, `s3-uri-style` and `s3-ca-file`. All the commands work as with a folder, also with an [agent](#agents): the settings of the repository are then only on the machine that runs the commands, and the agent never connects to the bucket.
+
+- **Permissions:** the key needs `s3:ListBucket` and `s3:ListBucketMultipartUploads` on the bucket, and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on its objects.
+- **The server** must support conditional writes and deletes (`If-None-Match`, `If-Match`), with which FBVault [locks](#concurrent-commands) a stanza, and uploads whose parts have different sizes.
+- **Encryption:** give `s3-endpoint` with `https://`. With `http://` the backups cross the network in clear, and with `s3-verify-tls = false` someone on the network can pretend to be the server: FBVault accepts both, and logs a warning each time. FBVault doesn't encrypt the backups in the bucket: use the encryption of the server.
+- **Memory:** a backup is sent in parts of 16 MiB, which grow for a very large one, up to about 3 TB. One part at a time is in memory.
+- **Incomplete backups:** a backup is complete when its `backup.json` is there, which FBVault writes last. What a killed command left before that is not a backup: no command shows it, and the next `backup` of that database deletes it.
+
 ## Usage
 
 ```text
@@ -173,7 +199,7 @@ Global flags work with every command:
 
 Every [setting](#settings), such as `--sql-dsn`, `--stanza` or `--repo-path`, is also a global flag. `list`, `info`, `verify` and `status` also take `-o`, `--output text|json`.
 
-Every flag has a one-letter short form as well as its long one: uppercase for global flags, lowercase for the flags of a command, so they never clash. `help <command>` lists both. These two commands are the same:
+Every flag but those of S3 has a one-letter short form as well as its long one: uppercase for global flags, lowercase for the flags of a command, so they never clash. `help <command>` lists both. These two commands are the same:
 
 ```text
 $ fbvault --repo-path /srv/backup --stanza fb01 restore --db Sales --set 20261217-150000F --list-files
@@ -232,8 +258,16 @@ A stanza doesn't have to be in the file, if flags and variables give all the set
 | `data-local-path` | `-B` | `[stanza.NAME]` | for `archive`: the same folder, as FBVault sees it | `data-path` |
 | `compress-type` | `-Z` | `[stanza.NAME]` | how to compress backups: `zst`, `gz` or `none` | `none` |
 | `lock-path` | `-X` | `[stanza.NAME]` | a folder for the [stanza lock](#concurrent-commands) | in the repository |
-| `repo-type` | `-T` | `type` in `[stanza.NAME.repo]` | where the repository is; only `local`, a folder | `local` |
-| `repo-path` | `-R` | `path` in `[stanza.NAME.repo]` | the repository folder; stanzas can share it | `/var/lib/fbvault` |
+| `repo-type` | `-T` | `type` in `[stanza.NAME.repo]` | where the repository is: `local`, a folder, or `s3`, a [bucket](#repository-on-s3) | `local` |
+| `repo-path` | `-R` | `path` in `[stanza.NAME.repo]` | the repository folder, or with `s3` the prefix of the objects in the bucket; stanzas can share it | `/var/lib/fbvault`; with `s3`, `/` |
+| `repo-s3-bucket` | | `s3-bucket` in `[stanza.NAME.repo]` | the bucket, which must exist | required with `s3` |
+| `repo-s3-endpoint` | | `s3-endpoint` in `[stanza.NAME.repo]` | the URL of the server, `https://host[:port]` | that of Amazon S3 for the region |
+| `repo-s3-region` | | `s3-region` in `[stanza.NAME.repo]` | the region of the bucket | required with `s3` |
+| `repo-s3-uri-style` | | `s3-uri-style` in `[stanza.NAME.repo]` | where the URLs have the bucket: `host` (`bucket.endpoint/object`), or `path` (`endpoint/bucket/object`), which compatible servers usually need | `host` |
+| `repo-s3-key` | | `s3-key` in `[stanza.NAME.repo]` | the access key | required with `s3` |
+| `repo-s3-key-secret` | | `s3-key-secret` in `[stanza.NAME.repo]` | the secret key | required with `s3` |
+| `repo-s3-ca-file` | | `s3-ca-file` in `[stanza.NAME.repo]` | the CA that signs the certificate of the server | those of the system |
+| `repo-s3-verify-tls` | | `s3-verify-tls` in `[stanza.NAME.repo]` | whether to check the certificate of the server: `true`, or `false`, which is not safe | `true` |
 | `repo-retention-full` | `-F` | `retention-full` in `[stanza.NAME.repo]` | how many full backups of each database to keep in each mode, with the backups based on them (see [Expire](#expire)): a number, 1 or more | keep all |
 | `repo-expire-auto` | `-E` | `expire-auto` in `[stanza.NAME.repo]` | whether each `backup` then [expires](#expire) the old backups of its database: `true` or `false` | `false` |
 | `stanza-key` | `-K` | `[stanza.NAME]` | the key that a stanza has here and in the file of its [agent](#agents): 32 characters or more | required with an agent |
@@ -253,7 +287,9 @@ Each command requires only the settings it uses:
 
 `agent` has [settings of its own](#agents).
 
-Give `sql-password` and `stanza-key` as environment variables, or in a configuration file that only the user running FBVault can read: other users of the host can see the flags of a running command.
+A setting `repo-s3-*` without `repo-type = "s3"` is an error.
+
+Give `sql-password`, `stanza-key` and `repo-s3-key-secret` as environment variables, or in a configuration file that only the user running FBVault can read: other users of the host can see the flags of a running command.
 
 ### Encrypted connections
 
@@ -476,7 +512,7 @@ $ fbvault --stanza fb01 restore --db Sales --set 20261217-150000F --list-files
 | `-d`, `--db NAME` | the database, as it was named in the backup; required |
 | `-s`, `--set ID` | the backup to restore; default the latest, of any mode |
 | `-t`, `--target PATH` | where the server creates the database; default its original path |
-| `-f`, `--list-files` | print the paths of the files of the backup chain in the repository, one for each line, and restore nothing |
+| `-f`, `--list-files` | print the paths of the files of the backup chain in the repository, one for each line, and restore nothing; with a repository [on S3](#repository-on-s3), their URLs, such as `s3://backups/fbvault/...` |
 
 FBVault finds the backups the chosen one needs, back to the full one, checks their checksums, and copies them to the spool folder; the Firebird server then restores them from there, with `gbak` if the backup is logical and with `nbackup` otherwise. The setting `mode` doesn't matter here: the repository knows how each backup was made. The database goes back to the moment of the chosen backup: later changes are not in it.
 
@@ -693,6 +729,8 @@ $ fbvault --stanza fb01 stanza-unlock --force --timeout 10m
 
 If a command holds the lock, `stanza-unlock` fails and says which one, with its host and PID. With `--force` it ends that command: it sends `SIGTERM`, so that the command can clean up, and `SIGKILL` if it still runs after `--timeout`. An archive backup may be merging a large `.delta` file, which takes longer than the default: give it more time. With `--timeout 0` it is killed at once. It must run on the same host, as the same user or as root; otherwise it changes nothing, and fails. `--timeout` without `--force` is an error, with exit code `2`.
 
+If the lock is in a [bucket](#repository-on-s3), `--force` works from any host: it asks the command to stop, which looks for this every 15 seconds and then cleans up. After `--timeout` it takes the lock from it. A command that still runs then finds out within 15 seconds, and stops; a killed one is gone already, so a short `--timeout` is enough.
+
 Once no command holds the lock, it takes the lock itself and unlocks the databases that a killed [archive backup](#archive-backups) left locked, as the next `backup` would. It connects to the Firebird server only if there are any. If there is nothing to do, it succeeds.
 
 The next `backup` or `restore` deletes what the ended command left in the spool folder and in the repository.
@@ -702,6 +740,8 @@ The next `backup` or `restore` deletes what the ended command left in the spool 
 `stanza-create`, `backup`, `restore`, `delete`, `expire` and `stanza-unlock` lock the stanza, so only one of them runs on it at a time. A second one doesn't wait: it fails with exit code `1`, and says which command has the lock, with its host and PID. Commands on different stanzas don't block each other, and commands that only read the repository, such as `list`, `verify`, `status`, `restore --list-files` and `expire --dry-run`, take no lock.
 
 The lock is a locked file in the repository, or in `lock-path` if it is set. The system releases it when the command ends, even after a crash; if a command is stuck, see [Unlock](#unlock). A lock in `lock-path` protects only from commands that use the same folder.
+
+If the repository is [on S3](#repository-on-s3), the lock is an object in the bucket, unless `lock-path` is set, and protects from the commands of every host. The command that has it renews it every 15 seconds. If the command is killed, the lock expires after 60 seconds without a renewal; to free the stanza at once, run [`stanza-unlock --force`](#unlock). A command that can't reach the bucket for 45 seconds has lost its lock: it stops, and stores nothing. For up to 60 seconds, `status` shows a killed job as `running`.
 
 ## License
 
