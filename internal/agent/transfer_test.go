@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -46,14 +47,18 @@ type lockable struct {
 	Firebird
 	mu     sync.Mutex // protects the fields below
 	locked bool
-	locks  int // how many times it was locked
-	closed int // files
+	locks  int    // how many times it was locked
+	closed int    // files
+	guid   string // of the lock, if it is not {A}
 	err    error
 	data   func() io.Reader
 }
 
 func (l *lockable) file() *fakeFile {
-	return &fakeFile{Reader: l.data(), header: firebird.BackupHeader{Level: 1, GUID: "{A}", BasedOn: "{B}"}, closed: func() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	header := firebird.BackupHeader{Level: 1, GUID: cmp.Or(l.guid, "{A}"), BasedOn: "{B}", Locked: l.locked}
+	return &fakeFile{Reader: l.data(), header: header, closed: func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		l.closed++
@@ -212,6 +217,26 @@ func TestLocks(t *testing.T) {
 	require.NoError(t, client.UnlockDatabase(t.Context(), database))
 	assert.False(t, fb.isLocked())
 	assert.Equal(t, 3, fb.locks)
+}
+
+// Someone else unlocks the database, and then locks it again: the agent must
+// not end that lock.
+func TestLostLock(t *testing.T) {
+	const database = "Sales è"
+	for _, unlock := range []bool{true, false} { // or the client goes away
+		fb := &lockable{data: func() io.Reader { return strings.NewReader("data") }}
+		client, listening := connected(t, fb)
+		require.NoError(t, client.LockDatabase(t.Context(), database))
+		fb.mu.Lock()
+		fb.guid = "{C}"
+		fb.mu.Unlock()
+		if unlock {
+			require.NoError(t, client.UnlockDatabase(t.Context(), database))
+		}
+		client.release(lockKey{"sales", database})
+		listening.Close() // it waits for the requests
+		assert.True(t, fb.isLocked(), "unlock: %t", unlock)
+	}
 }
 
 // An answer without its end is not complete, whatever its status.

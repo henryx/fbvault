@@ -18,6 +18,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
   the whole stanza, nor `backup`, `restore` and `delete` for that database: they ignore it.
 - A power loss just after the first backup of a database, or after `stanza-create`, can no longer lose the new folder in the
   repository, on the filesystems where it could.
+- An archive backup fails, and stores nothing, if someone else unlocks the database during the copy. The copy could be corrupt, but
+  was stored, and `verify` found nothing wrong. If they also locked the database again, `backup` succeeded and ended their lock.
 
 ## [0.4.1] - 2026-12-30
 

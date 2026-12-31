@@ -457,6 +457,8 @@ The database is unlocked also if the copy fails or is cancelled. FBVault waits f
 
 If FBVault gives up, is killed or loses the server before it can do so, the database stays locked and the `.delta` file grows: the next `backup` of that database unlocks it first, and logs a warning. To unlock it at once, run [`stanza-unlock`](#unlock), or `ALTER DATABASE END BACKUP` in `isql`. If someone else has locked the database, `backup` fails and leaves it as it is.
 
+Don't unlock the database during the copy: the server would change the file while FBVault reads it. If someone does, `backup` fails and doesn't store the copy.
+
 #### Encrypted databases
 
 If the database is encrypted, its physical and archive backups are encrypted too. FBVault doesn't store the key, so keep it safe: without it you can't open the restored database.

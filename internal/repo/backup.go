@@ -195,7 +195,13 @@ func readBackups(folder string) ([]Backup, error) {
 // Add stores a backup, whose data is src, and returns it with its file and stop
 // time. The backup appears in the repository only when it is complete. The
 // caller must have the lock of the stanza.
-func (r *Repo) Add(ctx context.Context, stanza string, b Backup, compressType string, src io.Reader) (_ Backup, err error) {
+func (r *Repo) Add(ctx context.Context, stanza string, b Backup, compressType string, src io.Reader) (Backup, error) {
+	return r.AddIf(ctx, stanza, b, compressType, src, func() error { return nil })
+}
+
+// AddIf is Add for data that may turn out not to be good: check tells it after
+// all of src has been read. If it returns an error, AddIf stores nothing.
+func (r *Repo) AddIf(ctx context.Context, stanza string, b Backup, compressType string, src io.Reader, check func() error) (_ Backup, err error) {
 	folder := r.databaseFolder(stanza, b.Database)
 	temporary := filepath.Join(folder, newBackup)
 	// Only this one: an old backup that can't be deleted must not prevent new
@@ -217,6 +223,9 @@ func (r *Repo) Add(ctx context.Context, stanza string, b Backup, compressType st
 
 	if b.File, err = storage.Write(ctx, temporary, b.dataFile(), compressType, src); err != nil {
 		return Backup{}, fmt.Errorf("store the backup: %w", err)
+	}
+	if err := check(); err != nil {
+		return Backup{}, err
 	}
 	b.Stop = time.Now().UTC().Truncate(time.Second)
 	info, err := json.MarshalIndent(b, "", "  ")

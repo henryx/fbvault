@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"fbvault/internal/firebird"
 	"fbvault/internal/storage"
@@ -27,6 +29,49 @@ type databaseLock struct {
 // heldLock is one time that the agent locked a database.
 type heldLock struct {
 	released chan struct{} // closed when it is unlocked
+	database firebird.Database
+	guid     string // of the lock; empty: unknown
+}
+
+// identifyLimit is how long the agent may take to find the GUID of a lock.
+const identifyLimit = 10 * time.Second
+
+// identify finds the GUID of a lock that the agent has just made. Without it,
+// the lock works all the same, but isLost can't tell.
+func (h *heldLock) identify(ctx context.Context, logger *slog.Logger, fb Firebird, name string) {
+	ctx, cancel := context.WithTimeout(ctx, identifyLimit)
+	defer cancel()
+	d, err := fb.Database(ctx, name)
+	var header firebird.BackupHeader
+	if err == nil {
+		header, err = readHeader(ctx, fb, d)
+	}
+	if err != nil {
+		logger.Debug("can't read the GUID of the lock", "database", name, "error", err)
+		return
+	}
+	if header.Locked {
+		h.database, h.guid = d, header.GUID
+	}
+}
+
+// isLost tells whether someone else has unlocked the database since. If it is
+// locked, that lock is not of the agent.
+func (h *heldLock) isLost(ctx context.Context, fb Firebird) bool {
+	if h.guid == "" {
+		return false
+	}
+	header, err := readHeader(ctx, fb, h.database)
+	return err == nil && (!header.Locked || header.GUID != h.guid)
+}
+
+func readHeader(ctx context.Context, fb Firebird, d firebird.Database) (_ firebird.BackupHeader, err error) {
+	file, err := fb.OpenDatabase(ctx, d)
+	if err != nil {
+		return firebird.BackupHeader{}, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	return file.Header()
 }
 
 // of returns the lock of the database of a request.
@@ -62,6 +107,7 @@ func (s *Server) lock(w http.ResponseWriter, r *http.Request) {
 		err = fb.LockDatabase(always, name)
 	}
 	if err == nil {
+		held.identify(r.Context(), s.logger, fb, name)
 		lock.held = held
 	}
 	lock.mu.Unlock()
@@ -86,6 +132,10 @@ func (s *Server) lock(w http.ResponseWriter, r *http.Request) {
 	}
 	lock.held = nil
 	logger := s.logger.With("stanza", r.Header.Get(stanzaHeader), "database", name)
+	if held.isLost(always, fb) {
+		logger.Warn("someone else unlocked the database during its backup")
+		return
+	}
 	logger.Warn("unlocking the database, whose backup was interrupted")
 	if err := fb.UnlockDatabase(always, name); err != nil {
 		logger.Error("the database may still be locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP", "error", err)
@@ -104,8 +154,11 @@ func (s *Server) unlock(fb Firebird, r *http.Request) (any, error) {
 			return nil, err
 		}
 	}
-	// If it fails, the end of the request that locked it tries again.
-	if err := fb.UnlockDatabase(context.WithoutCancel(r.Context()), name); err != nil {
+	always := context.WithoutCancel(r.Context())
+	if lock.held != nil && lock.held.isLost(always, fb) {
+		s.logger.Warn("someone else unlocked the database during its backup", "stanza", r.Header.Get(stanzaHeader), "database", name)
+	} else if err := fb.UnlockDatabase(always, name); err != nil {
+		// The end of the request that locked it tries again.
 		return nil, err
 	}
 	if lock.held != nil {
