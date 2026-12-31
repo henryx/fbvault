@@ -113,124 +113,141 @@ func portOf(t *testing.T, address string) string {
 	return port
 }
 
-// The database is large enough to interrupt the transfer.
 func TestAgentBackupInterrupted(t *testing.T) {
 	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
-		const stanza, database = "remote04", "RemoteBroken"
-		createSharedDatabase(t, fb, database)
-		fill(t, fb, database)
-		a, remoteEnv := remote(t, servedWithData(fb, stanza))
-		repo := t.TempDir()
-		direct := remoteEnv(stanza, repo)
-		require.Equal(t, 0, fbvaultEnv(t, direct, "stanza-create").code)
-
-		// interrupt starts a backup and calls do during the transfer.
-		interrupt := func(mode string, do func(cmd *exec.Cmd, p *proxy)) {
-			t.Helper()
-			p := startProxy(t, "localhost:"+a.port)
-			p.setSlow(true)
-			// A killed command leaves it: it would look as if this one had started.
-			require.NoError(t, os.RemoveAll(filepath.Join(repo, "backup", stanza, database, ".new")))
-			env := append(direct, "FBVAULT_COMPRESS_TYPE=none", "FBVAULT_MODE="+mode, "FBVAULT_AGENT_ADDRESS=localhost", "FBVAULT_AGENT_PORT="+portOf(t, p.address))
-			cmd := command(t, env, "backup", "--db", database)
-			stderr := &log{}
-			cmd.Stderr = stderr
-			require.NoError(t, cmd.Start())
-			ended := make(chan struct{})
-			// It ends when the command does: at the latest, killed by the cleanup.
-			go func() { defer close(ended); _ = cmd.Wait() }()
-			t.Cleanup(func() { _ = cmd.Process.Kill(); <-ended })
-			require.Eventually(t, func() bool {
-				files, err := filepath.Glob(filepath.Join(repo, "backup", stanza, database, ".new", "database.*"))
-				if err != nil || len(files) == 0 {
-					return false
-				}
-				info, err := os.Stat(files[0])
-				return err == nil && info.Size() > 0
-			}, 30*time.Second, time.Millisecond, stderr)
-			do(cmd, p)
-			select {
-			case <-ended:
-			case <-time.After(2 * time.Minute): // a silent network: 30 seconds to notice it, 30 to try again
-				_ = cmd.Process.Signal(syscall.SIGQUIT) // it prints its goroutines
-				<-ended
-				t.Fatalf("the command still runs: %s\nagent: %s", stderr, a.log)
-			}
-			require.NotEqual(t, 0, cmd.ProcessState.ExitCode(), "it ended before the interruption")
-			assert.Empty(t, list(t, direct))
-			assert.NotContains(t, stderr.String()+a.log.String(), fb.Password)
-		}
-		// clean waits until the agent has unlocked the database and deleted its files.
-		clean := func(name string) {
-			t.Helper()
-			require.Eventually(t, func() bool {
-				left, err := filepath.Glob(filepath.Join(fb.SpoolLocalPath, "fbvault-"+stanza+"-*"))
-				return err == nil && len(left) == 0
-			}, time.Minute, 100*time.Millisecond, name)
-			require.Eventually(t, func() bool {
-				out, err := fb.SQL(t.Context(), database, "set heading off; select 'state=' || mon$backup_state from mon$database;")
-				return err == nil && strings.Contains(out, "state=0")
-			}, time.Minute, 100*time.Millisecond, name)
-		}
-
 		for _, mode := range []string{"archive", "physical"} {
-			for name, do := range map[string]func(cmd *exec.Cmd, p *proxy){
-				"interrupted": func(cmd *exec.Cmd, _ *proxy) { require.NoError(t, cmd.Process.Signal(syscall.SIGINT)) },
-				"killed":      func(cmd *exec.Cmd, _ *proxy) { require.NoError(t, cmd.Process.Kill()) },
-				"cancelled": func(*exec.Cmd, *proxy) {
-					r := fbvaultEnv(t, direct, "cancel")
-					assert.Equal(t, 0, r.code, r.stderr)
-				},
-				"connection lost": func(_ *exec.Cmd, p *proxy) { p.reset(0, 0) },
-				"network silent": func(_ *exec.Cmd, p *proxy) {
-					p.mu.Lock()
-					defer p.mu.Unlock()
-					p.silent = true
-				},
-				"disk not writable": func(_ *exec.Cmd, p *proxy) {
-					p.setSlow(false)
-					// The data goes on, but the backup can't be completed.
-					folder := filepath.Join(repo, "backup", stanza, database)
-					require.NoError(t, os.Chmod(filepath.Join(folder, ".new"), 0o500)) //nolint:gosec // a folder
-				},
-			} {
-				if name == "disk not writable" && os.Getuid() == 0 {
-					continue
-				}
-				t.Logf("%s %s", mode, name)
-				interrupt(mode, do)
-				clean(mode + " " + name)
-				_ = os.Chmod(filepath.Join(repo, "backup", stanza, database, ".new"), 0o750) //nolint:gosec // a folder
-			}
-			// The agent ends only when it has cleaned.
-			interrupt(mode, func(*exec.Cmd, *proxy) { require.NoError(t, a.cmd.Process.Signal(syscall.SIGTERM)) })
-			<-a.ended
-			assert.Equal(t, 0, a.cmd.ProcessState.ExitCode(), a.log)
-			assertLocked(t, fb, database, false)
-			cleanSpool(t, fb, stanza)
-			a.start(t)
-
-			// Killed, it can't: the next command does.
-			interrupt(mode, func(*exec.Cmd, *proxy) { require.NoError(t, a.cmd.Process.Kill()) })
-			<-a.ended
-			assertLocked(t, fb, database, mode == "archive")
-			a.start(t)
-			if mode == "archive" {
-				r := fbvaultEnv(t, direct, "stanza-unlock")
-				require.Equal(t, 0, r.code, r.stderr)
-				assert.Contains(t, r.stderr, database)
-				assertLocked(t, fb, database, false)
-				interrupt(mode, func(*exec.Cmd, *proxy) { require.NoError(t, a.cmd.Process.Kill()) })
-				<-a.ended
-				a.start(t)
+			// A silent network is a test of its own: it waits for a minute.
+			for name, silent := range map[string]bool{mode: false, mode + "Silent": true} {
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					testAgentBackupInterrupted(t, fb, mode, "remote04"+name, "RemoteBroken"+name, silent)
+				})
 			}
 		}
-		r := fbvaultEnv(t, direct, "-M", "archive", "backup", "--db", database)
-		require.Equal(t, 0, r.code, r.stderr)
-		assertLocked(t, fb, database, false)
-		cleanSpool(t, fb, stanza)
-		require.Equal(t, 0, fbvaultEnv(t, direct, "verify").code)
 	})
+}
+
+// testAgentBackupInterrupted interrupts backups of a mode, only with a silent
+// network or in all the other ways. The database is large enough to interrupt
+// the transfer.
+func testAgentBackupInterrupted(t *testing.T, fb *services.Firebird, mode, stanza, database string, silent bool) {
+	createSharedDatabase(t, fb, database)
+	fill(t, fb, database)
+	a, remoteEnv := remote(t, servedWithData(fb, stanza))
+	repo := t.TempDir()
+	direct := remoteEnv(stanza, repo)
+	require.Equal(t, 0, fbvaultEnv(t, direct, "stanza-create").code)
+
+	// interrupt starts a backup and calls do during the transfer.
+	interrupt := func(do func(cmd *exec.Cmd, p *proxy)) {
+		t.Helper()
+		p := startProxy(t, "localhost:"+a.port)
+		p.setSlow(true)
+		// A killed command leaves it: it would look as if this one had started.
+		require.NoError(t, os.RemoveAll(filepath.Join(repo, "backup", stanza, database, ".new")))
+		env := append(direct, "FBVAULT_COMPRESS_TYPE=none", "FBVAULT_MODE="+mode, "FBVAULT_AGENT_ADDRESS=localhost", "FBVAULT_AGENT_PORT="+portOf(t, p.address))
+		cmd := command(t, env, "backup", "--db", database)
+		stderr := &log{}
+		cmd.Stderr = stderr
+		require.NoError(t, cmd.Start())
+		ended := make(chan struct{})
+		// It ends when the command does: at the latest, killed by the cleanup.
+		go func() { defer close(ended); _ = cmd.Wait() }()
+		t.Cleanup(func() { _ = cmd.Process.Kill(); <-ended })
+		require.Eventually(t, func() bool {
+			files, err := filepath.Glob(filepath.Join(repo, "backup", stanza, database, ".new", "database.*"))
+			if err != nil || len(files) == 0 {
+				return false
+			}
+			info, err := os.Stat(files[0])
+			return err == nil && info.Size() > 0
+		}, 30*time.Second, time.Millisecond, stderr)
+		do(cmd, p)
+		select {
+		case <-ended:
+		case <-time.After(2 * time.Minute): // a silent network: 30 seconds to notice it, 30 to try again
+			_ = cmd.Process.Signal(syscall.SIGQUIT) // it prints its goroutines
+			<-ended
+			t.Fatalf("the command still runs: %s\nagent: %s", stderr, a.log)
+		}
+		require.NotEqual(t, 0, cmd.ProcessState.ExitCode(), "it ended before the interruption")
+		assert.Empty(t, list(t, direct))
+		assert.NotContains(t, stderr.String()+a.log.String(), fb.Password)
+	}
+	// clean waits until the agent has unlocked the database and deleted its files.
+	clean := func(name string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			left, err := filepath.Glob(filepath.Join(fb.SpoolLocalPath, "fbvault-"+stanza+"-*"))
+			return err == nil && len(left) == 0
+		}, time.Minute, 100*time.Millisecond, name)
+		require.Eventually(t, func() bool {
+			out, err := fb.SQL(t.Context(), database, "set heading off; select 'state=' || mon$backup_state from mon$database;")
+			return err == nil && strings.Contains(out, "state=0")
+		}, time.Minute, 100*time.Millisecond, name)
+	}
+
+	for name, do := range map[string]func(cmd *exec.Cmd, p *proxy){
+		"interrupted": func(cmd *exec.Cmd, _ *proxy) { require.NoError(t, cmd.Process.Signal(syscall.SIGINT)) },
+		"killed":      func(cmd *exec.Cmd, _ *proxy) { require.NoError(t, cmd.Process.Kill()) },
+		"cancelled": func(*exec.Cmd, *proxy) {
+			r := fbvaultEnv(t, direct, "cancel")
+			assert.Equal(t, 0, r.code, r.stderr)
+		},
+		"connection lost": func(_ *exec.Cmd, p *proxy) { p.reset(0, 0) },
+		"network silent": func(_ *exec.Cmd, p *proxy) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.silent = true
+		},
+		"disk not writable": func(_ *exec.Cmd, p *proxy) {
+			p.setSlow(false)
+			// The data goes on, but the backup can't be completed.
+			folder := filepath.Join(repo, "backup", stanza, database)
+			require.NoError(t, os.Chmod(filepath.Join(folder, ".new"), 0o500)) //nolint:gosec // a folder
+		},
+	} {
+		if silent != (name == "network silent") {
+			continue
+		}
+		if name == "disk not writable" && os.Getuid() == 0 {
+			continue
+		}
+		t.Logf("%s %s", mode, name)
+		interrupt(do)
+		clean(mode + " " + name)
+		_ = os.Chmod(filepath.Join(repo, "backup", stanza, database, ".new"), 0o750) //nolint:gosec // a folder
+	}
+	if silent {
+		return
+	}
+	// The agent ends only when it has cleaned.
+	interrupt(func(*exec.Cmd, *proxy) { require.NoError(t, a.cmd.Process.Signal(syscall.SIGTERM)) })
+	<-a.ended
+	assert.Equal(t, 0, a.cmd.ProcessState.ExitCode(), a.log)
+	assertLocked(t, fb, database, false)
+	cleanSpool(t, fb, stanza)
+	a.start(t)
+
+	// Killed, it can't: the next command does.
+	interrupt(func(*exec.Cmd, *proxy) { require.NoError(t, a.cmd.Process.Kill()) })
+	<-a.ended
+	assertLocked(t, fb, database, mode == "archive")
+	a.start(t)
+	if mode == "archive" {
+		r := fbvaultEnv(t, direct, "stanza-unlock")
+		require.Equal(t, 0, r.code, r.stderr)
+		assert.Contains(t, r.stderr, database)
+		assertLocked(t, fb, database, false)
+		interrupt(func(*exec.Cmd, *proxy) { require.NoError(t, a.cmd.Process.Kill()) })
+		<-a.ended
+		a.start(t)
+	}
+	r := fbvaultEnv(t, direct, "-M", "archive", "backup", "--db", database)
+	require.Equal(t, 0, r.code, r.stderr)
+	assertLocked(t, fb, database, false)
+	cleanSpool(t, fb, stanza)
+	require.Equal(t, 0, fbvaultEnv(t, direct, "verify").code)
 }
 
 // The backup is stored, but the record of its job can't be written. The slow
