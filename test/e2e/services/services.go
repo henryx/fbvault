@@ -51,6 +51,10 @@ func checkEngine(ctx context.Context) (err error) {
 type Pool struct {
 	mu        sync.Mutex        // protects firebirds
 	firebirds map[string]*entry // by name: a version, or one with another configuration
+
+	siloOnce sync.Once // starts silo
+	silo     *Silo
+	siloErr  error
 }
 
 type entry struct {
@@ -91,6 +95,13 @@ func (p *Pool) firebird(ctx context.Context, name, version string, conf map[stri
 	return e.fb, e.err
 }
 
+// Silo returns the S3 server. The first call starts it; if that fails, later
+// calls return the same error.
+func (p *Pool) Silo(ctx context.Context) (*Silo, error) {
+	p.siloOnce.Do(func() { p.silo, p.siloErr = startSilo(ctx) })
+	return p.silo, p.siloErr
+}
+
 // Close removes the servers and their spool folders. Call it when no other
 // call is running.
 func (p *Pool) Close(ctx context.Context) error {
@@ -104,5 +115,8 @@ func (p *Pool) Close(ctx context.Context) error {
 		}
 	}
 	clear(p.firebirds)
+	if p.silo != nil {
+		errs = append(errs, p.silo.close(ctx))
+	}
 	return errors.Join(errs...)
 }

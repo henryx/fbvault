@@ -4,8 +4,10 @@
 //	withservices go test -tags integration ./...
 //
 // The command finds the server in TEST_SQL_DSN, TEST_SQL_PASSWORD,
-// TEST_SPOOL_PATH and TEST_SPOOL_LOCAL_PATH. Without a container engine it runs
-// once without them, unless TEST_REQUIRE_SERVICES is set.
+// TEST_SPOOL_PATH and TEST_SPOOL_LOCAL_PATH, and an S3 server in
+// TEST_S3_ENDPOINT, TEST_S3_BUCKET, TEST_S3_KEY, TEST_S3_KEY_SECRET and
+// TEST_S3_CA_FILE. Without a container engine it runs once without them, unless
+// TEST_REQUIRE_SERVICES is set.
 package main
 
 import (
@@ -56,8 +58,13 @@ func run(ctx context.Context, command []string) (err error) {
 			_, _ = pool.Firebird(ctx, version)
 		})
 	}
+	wg.Go(func() { _, _ = pool.Silo(ctx) })
 	wg.Wait()
 
+	silo, err := pool.Silo(ctx)
+	if err != nil {
+		return err
+	}
 	var errs []error
 	for _, version := range services.Versions() {
 		fb, err := pool.Firebird(ctx, version)
@@ -65,12 +72,21 @@ func run(ctx context.Context, command []string) (err error) {
 			errs = append(errs, err)
 			continue
 		}
+		bucket, err := silo.NewBucket(ctx)
+		if err != nil {
+			return errors.Join(append(errs, err)...)
+		}
 		fmt.Fprintf(os.Stderr, "withservices: Firebird %s\n", version)
 		if err := runCommand(ctx, command, []string{
 			"TEST_SQL_DSN=" + fb.DSN(),
 			"TEST_SQL_PASSWORD=" + fb.Password,
 			"TEST_SPOOL_PATH=" + fb.SpoolPath,
 			"TEST_SPOOL_LOCAL_PATH=" + fb.SpoolLocalPath,
+			"TEST_S3_ENDPOINT=" + silo.Endpoint,
+			"TEST_S3_BUCKET=" + bucket,
+			"TEST_S3_KEY=" + silo.Key,
+			"TEST_S3_KEY_SECRET=" + silo.Secret,
+			"TEST_S3_CA_FILE=" + silo.CAFile,
 		}); err != nil {
 			errs = append(errs, fmt.Errorf("with Firebird %s: %w", version, err))
 		}
