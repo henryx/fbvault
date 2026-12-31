@@ -73,20 +73,22 @@ test-integration: ## Run integration tests against Firebird containers (started 
 E2E_FLAGS ?=
 # The timeout leaves time to pull the images. The tests mostly wait, so more of
 # them than the processors can run together.
+# Only the package with the tests: with more than one, go test shows the output of
+# -v at the end.
 E2E_TEST := $(GO) test -C $(E2E_DIR) -race -tags e2e -count=1 -parallel 16 -timeout 30m $(E2E_FLAGS)
 
 .PHONY: test-e2e
 test-e2e: build ## Build the binary and run e2e tests against Firebird containers (started and removed by the tests; needs docker)
-	TEST_BIN='$(abspath $(BIN_DIR)/$(BINARY))' $(E2E_TEST) ./...
+	TEST_BIN='$(abspath $(BIN_DIR)/$(BINARY))' $(E2E_TEST) .
 
 .PHONY: test-image
 test-image: docker-build build ## Build the container image and run its e2e tests against Firebird containers
 	TEST_BIN='$(abspath $(BIN_DIR)/$(BINARY))' TEST_IMAGE='$(IMG)' TEST_IMAGE_VERSION='$(VERSION)' \
-		TEST_CONTAINER_TOOL='$(CONTAINER_TOOL)' $(E2E_TEST) -run '^TestImage' ./...
+		TEST_CONTAINER_TOOL='$(CONTAINER_TOOL)' $(E2E_TEST) -run '^TestImage' .
 
 .PHONY: test-e2e-cli
 test-e2e-cli: build ## Build the binary and run only the e2e tests that need no Firebird (CI)
-	TEST_NO_SERVICES=1 TEST_BIN='$(abspath $(BIN_DIR)/$(BINARY))' $(E2E_TEST) ./...
+	TEST_NO_SERVICES=1 TEST_BIN='$(abspath $(BIN_DIR)/$(BINARY))' $(E2E_TEST) .
 
 .PHONY: cover
 cover: ## Run unit tests with coverage report
