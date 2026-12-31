@@ -40,6 +40,7 @@ flowchart TD
     api --> agent
     api --> firebird
     api --> repo
+    api -.-> storage
     job --> config
     job --> repo
     job --> lock
@@ -73,6 +74,7 @@ make test-integration # integration tests against Firebird (3, 4, 5) containers,
 make test-e2e        # e2e tests: builds the binary, runs it against Firebird (3, 4, 5) containers, which the tests start and remove (E2E_FLAGS='-run TestBackup' for some)
 make test-e2e-cli    # only the e2e tests that need no Firebird (CI job e2e-cli)
 make test-image      # build the container image and run its e2e tests
+make cover           # unit tests with a coverage report
 make run             # run the binary locally
 make build           # build the binary
 make docker-build IMG=<registry>/fbvault:<tag>
@@ -80,6 +82,7 @@ make test-rpm test-deb # build the packages and test their installation in conta
 make rpm deb         # build the RPM and deb packages of HEAD in containers (packaging/build.sh; PKG_REF for another commit)
 make dist            # pack bin/fbvault for a release into dist/, with the packages of its version if built, and SHA256SUMS
 make release-notes VERSION=X.Y.Z # print the CHANGELOG section of a version
+make clean           # delete the output of the builds and of the tests
 ```
 
 Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make test-e2e E2E_FLAGS='-v -run TestName'`.

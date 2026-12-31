@@ -48,7 +48,7 @@ type cli struct {
 	Expire       expireCmd       `cmd:"" help:"Delete the backups that the retention setting doesn't keep."`
 	StanzaCreate stanzaCreateCmd `cmd:"" help:"Create the stanza of a Firebird server in the repository."`
 	StanzaUnlock stanzaUnlockCmd `cmd:"" help:"Free a stanza that a stuck command keeps locked."`
-	Agent        agentCmd        `cmd:"" help:"Let the machine of the repository back up the Firebird server of this one."`
+	Agent        agentCmd        `cmd:"" help:"Let the machine of the repository back up the Firebird server of this one, and restore it if allowed."`
 	Version      versionCmd      `cmd:"" help:"Print the FBVault version."`
 	Help         helpCmd         `cmd:"" help:"Print the commands, or the flags of one command."`
 }

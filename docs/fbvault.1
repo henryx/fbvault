@@ -152,7 +152,9 @@ With
 how long to wait before killing the command, such as 45s or 10m.
 The default is 30s.
 .SS agent
-Let the machine of the repository back up the Firebird server of this one.
+Let the machine of the repository back up the Firebird server of this one, and
+restore it if the stanza has
+.BR "allow\-restore = true" .
 It runs until Ctrl\-C or
 .BR SIGTERM .
 It serves the stanzas of the configuration file that have a
