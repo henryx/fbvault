@@ -1,4 +1,5 @@
-// Package repo keeps the backups in the repository, a folder with this layout:
+// Package repo keeps the backups in the repository, a folder or a part of an S3
+// bucket, with this layout:
 //
 //	backup/<stanza>/<database>/<ID>/  a backup: backup.json describes it, and
 //	                                  database.nbk (.zst, .gz) is its data
@@ -9,7 +10,11 @@ package repo
 import (
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
+
+	"fbvault/internal/lock"
+	"fbvault/internal/s3"
 )
 
 const lockFolder = "lock"
@@ -24,7 +29,14 @@ func New(path string) *Repo {
 	return &Repo{store: localStore{path}}
 }
 
-// LockFolder returns the folder of the stanza locks in the repository.
+// NewS3 returns the repository in the bucket of a client, in the objects whose
+// keys start with prefix.
+func NewS3(client *s3.Client, prefix string) *Repo {
+	return &Repo{store: newBucketStore(client, prefix)}
+}
+
+// LockFolder returns the folder of the stanza locks in the repository, which
+// must be local.
 func (r *Repo) LockFolder() string {
 	return filepath.FromSlash(r.store.location(lockFolder))
 }
@@ -45,4 +57,34 @@ func (r *Repo) CreateStanza(ctx context.Context, stanza string) error {
 		return fmt.Errorf("create the stanza in the repository: %w", err)
 	}
 	return nil
+}
+
+func lockFile(stanza string) string { return path.Join(lockFolder, stanza+".lock") }
+
+// AcquireLock takes the lock of a stanza in the bucket of the repository. If
+// another command has it, the error is lock.ErrLocked, and LockOwner tells which.
+func (r *Repo) AcquireLock(ctx context.Context, stanza string, owner lock.Owner) (Lock, error) {
+	return r.store.acquire(ctx, lockFile(stanza), owner)
+}
+
+// LockOwner returns which command has the lock that AcquireLock takes, or an
+// empty one if it is free or unknown.
+func (r *Repo) LockOwner(ctx context.Context, stanza string) (lock.Owner, error) {
+	owner, held, err := r.store.holder(ctx, lockFile(stanza))
+	if !held {
+		owner = lock.Owner{}
+	}
+	return owner, err
+}
+
+// AskToStop asks the command that has the lock of a stanza in the bucket to
+// stop, and returns the token of its lock for EvictLock, empty if there is none.
+func (r *Repo) AskToStop(ctx context.Context, stanza string) (token string, err error) {
+	return r.store.(bucketStore).askToStop(ctx, lockFile(stanza))
+}
+
+// EvictLock is AcquireLock, but it also takes the lock from the command that has
+// it with a token.
+func (r *Repo) EvictLock(ctx context.Context, stanza string, owner lock.Owner, token string) (Lock, error) {
+	return r.store.(bucketStore).take(ctx, lockFile(stanza), owner, token)
 }
