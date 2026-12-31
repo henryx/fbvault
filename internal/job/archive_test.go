@@ -71,7 +71,9 @@ func archiveConfig(t *testing.T) *config.Config {
 	return cfg
 }
 
-func TestArchive(t *testing.T) {
+func TestArchive(t *testing.T) { withFakeTime(t, testArchive) }
+
+func testArchive(t *testing.T) {
 	cfg := archiveConfig(t)
 	server := newArchiveServer(t)
 	var logs bytes.Buffer
@@ -259,7 +261,9 @@ func TestArchiveLostLock(t *testing.T) {
 	}
 }
 
-func TestLogical(t *testing.T) {
+func TestLogical(t *testing.T) { withFakeTime(t, testLogical) }
+
+func testLogical(t *testing.T) {
 	cfg := backupConfig(t)
 	cfg.Mode = repo.Logical
 	require.NoError(t, Backup(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{}), "Sales", repo.Full))

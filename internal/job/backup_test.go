@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,6 +42,17 @@ func fakeBackup(guid string) func(string, int) error {
 
 const guid1, guid2 = "0123456789abcdef", "fedcba9876543210"
 
+// withFakeTime runs a test in which waiting takes no time: a backup waits for
+// the next second if another one started in this one. The time starts after that
+// of the backups that the tests add by themselves.
+func withFakeTime(t *testing.T, test func(t *testing.T)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)))
+		test(t)
+	})
+}
+
 func backupConfig(t *testing.T) *config.Config {
 	t.Helper()
 	cfg := testConfig(t)
@@ -55,7 +68,9 @@ func stored(t *testing.T, cfg *config.Config) []repo.Backup {
 	return backups
 }
 
-func TestBackup(t *testing.T) {
+func TestBackup(t *testing.T) { withFakeTime(t, testBackup) }
+
+func testBackup(t *testing.T) {
 	cfg := backupConfig(t)
 	var logs bytes.Buffer
 	run := func(backupType string, backup func(string, int) error) error {
@@ -71,11 +86,14 @@ func TestBackup(t *testing.T) {
 	assert.Contains(t, logs.String(), "level=WARN")
 	require.NoError(t, run(repo.Full, fakeBackup(guid2)))
 	assert.NotContains(t, logs.String(), "level=WARN")
-	// Both start within a second: the ID needs different ones.
 	require.NoError(t, run(repo.Diff, fakeBackup(guid1)))
 
 	backups := stored(t, cfg)
 	require.Len(t, backups, 3)
+	// Without the wait they would start in the same second, and so have the same ID.
+	for i, b := range backups[1:] {
+		assert.Equal(t, backups[i].Start.Add(time.Second), b.Start)
+	}
 	assert.Equal(t, []string{repo.Full, repo.Full, repo.Diff}, []string{backups[0].Type, backups[1].Type, backups[2].Type})
 	assert.Equal(t, backups[0].ID, backups[2].BasedOn, "found by GUID, not by time")
 
@@ -90,7 +108,9 @@ func TestBackup(t *testing.T) {
 	assert.Len(t, stored(t, cfg), 3)
 }
 
-func TestBackupIncremental(t *testing.T) {
+func TestBackupIncremental(t *testing.T) { withFakeTime(t, testBackupIncremental) }
+
+func testBackupIncremental(t *testing.T) {
 	cfg := backupConfig(t)
 	// The server bases each backup on the last one it made of the level below.
 	guids := map[int]string{}
@@ -138,7 +158,9 @@ func TestBackupIncremental(t *testing.T) {
 	assert.Len(t, stored(t, cfg), 6)
 }
 
-func TestBackupWithoutBase(t *testing.T) {
+func TestBackupWithoutBase(t *testing.T) { withFakeTime(t, testBackupWithoutBase) }
+
+func testBackupWithoutBase(t *testing.T) {
 	cfg := backupConfig(t)
 	logger := slog.New(slog.DiscardHandler)
 	require.NoError(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), "Sales", repo.Full))
@@ -193,7 +215,9 @@ func TestBackupStoredThenError(t *testing.T) {
 }
 
 // The job succeeds, but its record can't be written.
-func TestBackupWithoutRecord(t *testing.T) {
+func TestBackupWithoutRecord(t *testing.T) { withFakeTime(t, testBackupWithoutRecord) }
+
+func testBackupWithoutRecord(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root can write everywhere")
 	}

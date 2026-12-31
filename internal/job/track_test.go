@@ -37,7 +37,9 @@ func lastJob(t *testing.T, cfg *config.Config) repo.Job {
 	return jobs[0]
 }
 
-func TestCancel(t *testing.T) {
+func TestCancel(t *testing.T) { withFakeTime(t, testCancel) }
+
+func testCancel(t *testing.T) {
 	cfg := backupConfig(t)
 	logger := slog.New(slog.DiscardHandler)
 	require.ErrorContains(t, Cancel(t.Context(), logger, cfg), "running")

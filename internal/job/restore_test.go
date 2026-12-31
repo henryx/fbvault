@@ -38,7 +38,9 @@ func (s *restoreServer) Restore(_ context.Context, target string, backups ...str
 	return s.err
 }
 
-func TestRestore(t *testing.T) {
+func TestRestore(t *testing.T) { withFakeTime(t, testRestore) }
+
+func testRestore(t *testing.T) {
 	cfg := backupConfig(t)
 	cfg.CompressType = "zst"
 	logger := slog.New(slog.DiscardHandler)
