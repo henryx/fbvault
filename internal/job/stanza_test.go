@@ -126,3 +126,22 @@ func TestCreateStanzaLocked(t *testing.T) {
 	err = CreateStanza(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{restore: copyBackup}))
 	assert.ErrorIs(t, err, lock.ErrLocked)
 }
+
+// The lock is in the repository, so it must not be what creates its folder: the
+// error, of a parent that can't be read, shows that the parent is synced.
+func TestCreateStanzaSyncsRepository(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read every folder")
+	}
+	parent := t.TempDir()
+	cfg := testConfig(t)
+	cfg.RepoPath = filepath.Join(parent, "repo")
+	create := func() error {
+		return CreateStanza(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{restore: copyBackup}))
+	}
+	require.NoError(t, os.Chmod(parent, 0o300))
+	err := create()
+	require.NoError(t, os.Chmod(parent, 0o700)) //nolint:gosec // a folder
+	require.ErrorContains(t, err, "sync")
+	require.NoError(t, create())
+}

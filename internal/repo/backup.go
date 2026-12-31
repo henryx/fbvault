@@ -203,7 +203,10 @@ func (r *Repo) Add(ctx context.Context, stanza string, b Backup, compressType st
 	if err := os.RemoveAll(temporary); err != nil {
 		return Backup{}, fmt.Errorf("delete an incomplete backup: %w", err)
 	}
-	if err := os.MkdirAll(temporary, 0o750); err != nil {
+	if err := makeFolder(folder); err != nil {
+		return Backup{}, fmt.Errorf("store the backup: %w", err)
+	}
+	if err := os.Mkdir(temporary, 0o750); err != nil {
 		return Backup{}, fmt.Errorf("store the backup: %w", err)
 	}
 	defer func() {

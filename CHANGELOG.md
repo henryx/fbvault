@@ -16,6 +16,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 - A file that someone left in the folder of a database in the repository no longer makes `list`, `verify` and `expire` fail for
   the whole stanza, nor `backup`, `restore` and `delete` for that database: they ignore it.
+- A power loss just after the first backup of a database, or after `stanza-create`, can no longer lose the new folder in the
+  repository, on the filesystems where it could.
 
 ## [0.4.1] - 2026-12-30
 

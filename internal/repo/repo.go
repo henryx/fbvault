@@ -7,9 +7,13 @@
 package repo
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+
+	"fbvault/internal/storage"
 )
 
 // Repo is a repository in a local folder.
@@ -27,11 +31,36 @@ func (r *Repo) LockFolder() string {
 	return filepath.Join(r.path, "lock")
 }
 
+// CreateLockFolder creates the folder of the stanza locks, if it is missing, and
+// so that of the repository.
+func (r *Repo) CreateLockFolder() error {
+	if err := makeFolder(r.LockFolder()); err != nil {
+		return fmt.Errorf("create the repository: %w", err)
+	}
+	return nil
+}
+
 // CreateStanza creates the folders of a stanza. It keeps what they have if they
 // exist.
 func (r *Repo) CreateStanza(stanza string) error {
-	if err := os.MkdirAll(r.stanzaFolder(stanza), 0o750); err != nil {
+	if err := makeFolder(r.stanzaFolder(stanza)); err != nil {
 		return fmt.Errorf("create the stanza in the repository: %w", err)
 	}
 	return nil
+}
+
+// makeFolder creates a folder, and those above it, if they are missing. The new
+// ones survive a crash of the system: it syncs the folder that each is in.
+func makeFolder(path string) error {
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		return os.MkdirAll(path, 0o750) // creates nothing, but fails if path is a file
+	}
+	parent := filepath.Dir(path)
+	if err := makeFolder(parent); err != nil {
+		return err
+	}
+	if err := os.Mkdir(path, 0o750); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return storage.SyncFolder(parent)
 }
