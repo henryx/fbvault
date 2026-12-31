@@ -128,6 +128,9 @@ func TestS3Interrupted(t *testing.T) {
 		require.NoError(t, cancelled.Start())
 		// Otherwise the backup may end first.
 		require.Eventually(t, func() bool { return strings.Contains(asked.String(), "msg=cancelling") }, 20*time.Second, 10*time.Millisecond, asked)
+		// The backup looks for a request every half second: it does so at once
+		// when it goes on, rather than after the copy.
+		time.Sleep(time.Second)
 		resume(cmd)
 		require.NoError(t, cancelled.Wait(), asked)
 		_ = cmd.Wait()
