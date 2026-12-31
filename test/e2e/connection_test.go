@@ -180,6 +180,7 @@ func clientArgs(t *testing.T, port, ca, cert, key string, more ...string) []stri
 }
 
 func TestAgentConnection(t *testing.T) {
+	t.Parallel()
 	ca := newAuthority(t)
 	cert, key := ca.issue(t, "localhost")
 	a := startAgent(t, ca.file, cert, key)
@@ -220,6 +221,7 @@ func logs(t *testing.T, a *agent, want string) {
 }
 
 func TestAgentCertificates(t *testing.T) {
+	t.Parallel()
 	ca, other := newAuthority(t), newAuthority(t)
 	cert, key := ca.issue(t, "localhost")
 	a := startAgent(t, ca.file, cert, key)
@@ -272,6 +274,7 @@ func request(t *testing.T, client *http.Client, port, protocol string) (*http.Re
 }
 
 func TestAgentProtocol(t *testing.T) {
+	t.Parallel()
 	ca := newAuthority(t)
 	cert, key := ca.issue(t, "localhost")
 	clientCert, clientKey := ca.issue(t, "repository")
@@ -322,6 +325,7 @@ func dialAgent(t *testing.T, port string) net.Conn {
 
 // The agent closes the connections that send nothing, or stop.
 func TestAgentSilentClients(t *testing.T) {
+	t.Parallel()
 	ca := newAuthority(t)
 	cert, key := ca.issue(t, "localhost")
 	clientCert, clientKey := ca.issue(t, "repository")
@@ -354,6 +358,7 @@ func TestAgentSilentClients(t *testing.T) {
 }
 
 func TestAgentStops(t *testing.T) {
+	t.Parallel()
 	ca := newAuthority(t)
 	cert, key := ca.issue(t, "localhost")
 	for _, signal := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {

@@ -59,6 +59,7 @@ func command(t *testing.T, env []string, args ...string) *exec.Cmd {
 }
 
 func TestVersion(t *testing.T) {
+	t.Parallel()
 	r := fbvault(t, "version")
 	assert.Equal(t, 0, r.code)
 	assert.Regexp(t, `^fbvault \S+\n$`, r.stdout)
@@ -66,6 +67,7 @@ func TestVersion(t *testing.T) {
 }
 
 func TestHelp(t *testing.T) {
+	t.Parallel()
 	commands := []string{"backup", "restore", "list", "info", "verify", "status", "cancel", "delete", "expire", "stanza-create", "stanza-unlock", "agent", "version", "help"}
 	global := []string{
 		"-h, --help", "-C, --config", "-V, --log-level", "-N, --stanza",
@@ -118,6 +120,7 @@ func TestHelp(t *testing.T) {
 }
 
 func TestWrongCommandLine(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		args []string
@@ -151,6 +154,7 @@ func TestWrongCommandLine(t *testing.T) {
 }
 
 func TestLogLevel(t *testing.T) {
+	t.Parallel()
 	for _, flag := range []string{"--log-level", "-V"} {
 		t.Run(flag, func(t *testing.T) {
 			r := fbvault(t, flag, "debug", "version")

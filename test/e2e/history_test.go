@@ -133,6 +133,7 @@ func TestHistory(t *testing.T) {
 }
 
 func TestListWithoutStanza(t *testing.T) {
+	t.Parallel()
 	r := fbvault(t, "-N", "fb01", "-D", "u@h", "-P", "/s", "-R", t.TempDir(), "list")
 	assert.Equal(t, 1, r.code)
 	assert.Contains(t, r.stderr, "stanza-create")

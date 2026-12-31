@@ -99,6 +99,7 @@ func TestAgentStanzaCreateAndInfo(t *testing.T) {
 
 // The agent waits for a server that never answers.
 func TestAgentInterrupted(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name      string
 		interrupt func(command *exec.Cmd, a *agent) error

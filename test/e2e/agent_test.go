@@ -71,6 +71,7 @@ func testAgentPrecedence(t *testing.T, tests []agentSetting, args ...string) {
 }
 
 func TestAgentAddressPrecedence(t *testing.T) {
+	t.Parallel()
 	testAgentPrecedence(t, []agentSetting{
 		{"agent-address", "-H", "flag.example.com", "env.example.com", "file.example.com"},
 		{"agent-port", "-O", "8053", "8052", "8051"},
@@ -81,6 +82,7 @@ func TestAgentAddressPrecedence(t *testing.T) {
 }
 
 func TestTLSAgentPrecedence(t *testing.T) {
+	t.Parallel()
 	testAgentPrecedence(t, []agentSetting{
 		{"tls-agent-address", "-a", "flag.example.com", "env.example.com", "192.0.2.1"},
 		{"tls-agent-port", "-p", "8053", "8052", "8051"},
@@ -91,6 +93,7 @@ func TestTLSAgentPrecedence(t *testing.T) {
 }
 
 func TestAgentDefaults(t *testing.T) {
+	t.Parallel()
 	r := fbvault(t, "-C", writeConfig(t, strings.Replace(repositoryConfig, "port = 8051\n", "", 1)), "-N", "sales", "info", "Sales")
 	logged(t, r, "agent-port", "8050")
 	r = fbvault(t, "-C", writeConfig(t, strings.Replace(agentConfig, "address = \"192.0.2.1\"\nport = 8051\n", "", 1)), "agent")
@@ -100,6 +103,7 @@ func TestAgentDefaults(t *testing.T) {
 }
 
 func TestStanzaKeyIsHidden(t *testing.T) {
+	t.Parallel()
 	config := writeConfig(t, strings.Replace(repositoryConfig, "stanza-key = \""+stanzaKey+"\"\n", "", 1))
 	for _, r := range []result{
 		fbvault(t, "-C", config, "-N", "sales", "-K", stanzaKey, "backup", "--db", "Sales"),
@@ -118,6 +122,7 @@ func TestStanzaKeyIsHidden(t *testing.T) {
 
 // The commands that use only the repository need no other setting.
 func TestRequiredSettings(t *testing.T) {
+	t.Parallel()
 	onlyStanza := [][]string{
 		{"list"}, {"verify"}, {"status"}, {"cancel"}, {"delete", "--db", "Sales", "--set", "x"}, {"expire", "-F", "1"},
 		{"restore", "--db", "Sales", "--list-files"},
@@ -151,6 +156,7 @@ func TestRequiredSettings(t *testing.T) {
 
 // Each setting belongs on one of the two machines.
 func TestSettingsOnTheWrongSide(t *testing.T) {
+	t.Parallel()
 	const other = "\n[stanza.other]\nsql-dsn = \"u@h\"\nspool-path = \"/s\"\n"
 	repository, agent := []string{"-N", "sales", "list"}, []string{"agent"}
 	tests := []struct {

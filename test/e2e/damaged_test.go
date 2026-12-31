@@ -38,6 +38,7 @@ func column(r result, n int) []string {
 }
 
 func TestDamagedDescription(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	const first, second, third = "20261201-100000F", "20261202-100000F", "20261203-100000F"
 	for _, database := range []string{"HR", "Sales"} {
@@ -84,6 +85,7 @@ func TestDamagedDescription(t *testing.T) {
 
 // A backup is a folder: a file that someone left there is not a damaged one.
 func TestStrayFile(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	const first, second = "20261201-100000F", "20261202-100000F"
 	for _, database := range []string{"HR", "Sales"} {
@@ -113,6 +115,7 @@ func TestStrayFile(t *testing.T) {
 }
 
 func TestDamagedJob(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	jobs := filepath.Join(repo, "job", "fb01")
 	require.NoError(t, os.MkdirAll(filepath.Join(repo, "backup", "fb01"), 0o750))

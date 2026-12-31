@@ -76,6 +76,7 @@ func TestStanzaUnlock(t *testing.T) {
 }
 
 func TestStanzaUnlockUsage(t *testing.T) {
+	t.Parallel()
 	for _, flags := range [][]string{{"--timeout", "10s"}, {"--force", "--timeout", "45"}, {"--force", "--timeout=-1s"}} {
 		r := fbvault(t, append([]string{"-N", "fb01", "-D", "u@h", "-P", "/spool", "-R", t.TempDir(), "stanza-unlock"}, flags...)...)
 		assert.Equal(t, 2, r.code, flags)

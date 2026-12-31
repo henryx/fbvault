@@ -91,6 +91,7 @@ func TestVerify(t *testing.T) {
 }
 
 func TestVerifyUsage(t *testing.T) {
+	t.Parallel()
 	args := []string{"-N", "fb01", "-D", "u@h", "-P", "/spool", "-R", t.TempDir(), "verify"}
 	r := fbvault(t, append(args, "--set", "20261217-150000F")...)
 	assert.Equal(t, 2, r.code)

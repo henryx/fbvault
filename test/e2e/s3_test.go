@@ -175,6 +175,7 @@ func TestS3Interrupted(t *testing.T) {
 }
 
 func TestS3Problems(t *testing.T) {
+	t.Parallel()
 	if reason, err := services.Unavailable(t.Context()); err != nil {
 		t.Fatal(err)
 	} else if reason != "" {
