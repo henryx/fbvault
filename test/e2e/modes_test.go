@@ -277,11 +277,15 @@ func TestArchiveUnlocked(t *testing.T) {
 				stderr := &log{}
 				cmd.Stderr = stderr
 				require.NoError(t, cmd.Start())
+				t.Cleanup(func() { _ = cmd.Process.Kill() }) // also if it is stopped
 				copying := filepath.Join(repo, "backup", stanza, database, ".new", "database.fdb.gz")
 				assert.Eventually(t, func() bool {
 					info, err := os.Stat(copying)
 					return err == nil && info.Size() > 0
 				}, 20*time.Second, time.Millisecond)
+				// Otherwise the copy may end first, if the unlock is slow. The data of
+				// an agent waits too: it is more than the connection holds.
+				require.NoError(t, cmd.Process.Signal(syscall.SIGSTOP))
 				statements := "alter database end backup; commit;"
 				if relock {
 					statements += " alter database begin backup; commit;"
@@ -290,6 +294,7 @@ func TestArchiveUnlocked(t *testing.T) {
 				require.NoError(t, err)
 				_, err = os.Stat(copying)
 				require.NoError(t, err, "the copy ended before the unlock")
+				require.NoError(t, cmd.Process.Signal(syscall.SIGCONT))
 				_ = cmd.Wait()
 
 				assert.Equal(t, 1, cmd.ProcessState.ExitCode(), stderr)
