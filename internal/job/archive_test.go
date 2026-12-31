@@ -83,7 +83,7 @@ func testArchive(t *testing.T) {
 	}
 	marked := func() bool {
 		t.Helper()
-		_, marked, err := repo.New(cfg.RepoPath).Locked(cfg.Stanza, "Sales")
+		_, marked, err := repo.New(cfg.RepoPath).Locked(t.Context(), cfg.Stanza, "Sales")
 		require.NoError(t, err)
 		return marked
 	}
@@ -121,14 +121,14 @@ func testArchive(t *testing.T) {
 
 	// Left locked, then unlocked, and locked by someone else.
 	r := repo.New(cfg.RepoPath)
-	require.NoError(t, r.MarkLocked(cfg.Stanza, "Sales", "{another}"))
+	require.NoError(t, r.MarkLocked(t.Context(), cfg.Stanza, "Sales", "{another}"))
 	server.locked = true
 	require.ErrorContains(t, run(t.Context()), "not by FBVault")
 	assert.True(t, server.locked)
 	assert.False(t, marked())
 
 	// Left locked, and the file can't be read.
-	require.NoError(t, r.MarkLocked(cfg.Stanza, "Sales", "{another}"))
+	require.NoError(t, r.MarkLocked(t.Context(), cfg.Stanza, "Sales", "{another}"))
 	require.NoError(t, os.Remove(server.path))
 	require.ErrorContains(t, run(t.Context()), "END BACKUP")
 	assert.True(t, server.locked)
@@ -190,7 +190,7 @@ func TestArchiveHeaderError(t *testing.T) {
 	// It may also be another file.
 	require.ErrorContains(t, err, "data-local-path")
 	assert.False(t, server.locked)
-	_, marked, err := repo.New(cfg.RepoPath).Locked(cfg.Stanza, "Sales")
+	_, marked, err := repo.New(cfg.RepoPath).Locked(t.Context(), cfg.Stanza, "Sales")
 	require.NoError(t, err)
 	assert.False(t, marked)
 	assert.Empty(t, stored(t, cfg))
@@ -254,7 +254,7 @@ func TestArchiveLostLock(t *testing.T) {
 			assert.NotContains(t, err.Error(), "may still be locked")
 			assert.Empty(t, stored(t, cfg))
 			assert.Equal(t, tt.locked, server.locked)
-			_, marked, err := repo.New(cfg.RepoPath).Locked(cfg.Stanza, "Sales")
+			_, marked, err := repo.New(cfg.RepoPath).Locked(t.Context(), cfg.Stanza, "Sales")
 			require.NoError(t, err)
 			assert.False(t, marked)
 		})

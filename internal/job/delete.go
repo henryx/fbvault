@@ -23,7 +23,7 @@ func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 	}
 	defer func() { err = errors.Join(err, held.Release()) }()
 
-	backups, err := readBackups(cfg, database)
+	backups, err := readBackups(ctx, cfg, database)
 	damaged := repo.DamagedIn(err)
 	if err != nil && damaged == nil {
 		return err
@@ -65,7 +65,7 @@ func Expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 
 // expire is Expire for a caller that has the lock of the stanza.
 func expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, database string) error {
-	expired, damagedErr := ListExpired(cfg, database)
+	expired, damagedErr := ListExpired(ctx, cfg, database)
 	if damagedErr != nil && repo.DamagedIn(damagedErr) == nil {
 		return damagedErr
 	}
@@ -80,11 +80,11 @@ func expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, reposi
 // List. If a database has a damaged backup, which may need the others, it
 // returns those of the other databases with a repo.DamagedError. It takes no
 // lock.
-func ListExpired(cfg *config.Config, database string) ([]repo.Backup, error) {
+func ListExpired(ctx context.Context, cfg *config.Config, database string) ([]repo.Backup, error) {
 	if cfg.RetentionFull == 0 {
 		return nil, fmt.Errorf("%w: repo-retention-full", config.ErrMissing)
 	}
-	backups, err := readBackups(cfg, database)
+	backups, err := readBackups(ctx, cfg, database)
 	damaged := repo.DamagedIn(err)
 	if err != nil && damaged == nil {
 		return nil, err
@@ -125,7 +125,7 @@ func deleteBackups(ctx context.Context, logger *slog.Logger, cfg *config.Config,
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("delete the backups: %w", err)
 		}
-		if err := repository.Delete(cfg.Stanza, b); err != nil {
+		if err := repository.Delete(ctx, cfg.Stanza, b); err != nil {
 			return err
 		}
 		logger.Info("backup deleted", "database", b.Database, "id", b.ID)

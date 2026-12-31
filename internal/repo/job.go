@@ -92,7 +92,7 @@ func (r *Repo) StartJob(ctx context.Context, stanza, command, database string) (
 	if err := j.lock.SetOwner(lock.Owner{Command: command, Host: host, PID: j.job.PID, Job: name}); err != nil {
 		return nil, fmt.Errorf("record the job: %w", err)
 	}
-	if err := j.write(); err != nil {
+	if err := j.write(ctx); err != nil {
 		return nil, err
 	}
 	if err := pruneJobs(j.folder, name); err != nil {
@@ -120,9 +120,9 @@ func acquireRunning(ctx context.Context, path string) (*lock.Lock, error) {
 }
 
 // Step records what the job is doing.
-func (j *RunningJob) Step(message string) error {
+func (j *RunningJob) Step(ctx context.Context, message string) error {
 	j.job.Message = message
-	return j.write()
+	return j.write(ctx)
 }
 
 // SetBackup records the ID of the backup that the job makes or restores.
@@ -131,17 +131,17 @@ func (j *RunningJob) SetBackup(id string) { j.job.Backup = &id }
 // Message returns what the job is doing.
 func (j *RunningJob) Message() string { return j.job.Message }
 
-// Finish records how the job ended.
-func (j *RunningJob) Finish(state, message string) error {
+// Finish records how the job ended, also if ctx is done.
+func (j *RunningJob) Finish(ctx context.Context, state, message string) error {
 	now := time.Now().UTC().Truncate(time.Second)
 	j.job.State, j.job.Message, j.job.Ended = state, message, &now
-	err := j.write()
+	err := j.write(context.WithoutCancel(ctx))
 	// After the record: who finds the lock free then finds how the job ended.
 	return errors.Join(err, j.lock.Release())
 }
 
 // CancelRequested tells whether RequestCancel asked to cancel the job.
-func (j *RunningJob) CancelRequested() (bool, error) {
+func (j *RunningJob) CancelRequested(ctx context.Context) (bool, error) {
 	data, err := os.ReadFile(filepath.Join(j.folder, cancelFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -152,7 +152,7 @@ func (j *RunningJob) CancelRequested() (bool, error) {
 	return string(data) == j.name, nil
 }
 
-func (j *RunningJob) write() error {
+func (j *RunningJob) write(ctx context.Context) error {
 	data, err := json.MarshalIndent(j.job, "", "  ")
 	if err != nil {
 		return fmt.Errorf("record the job: %w", err)
@@ -219,7 +219,7 @@ func pruneJobs(folder, running string) error {
 // Jobs returns the last jobs of a stanza, the newest first. It takes no lock of
 // the stanza. If the records of some are damaged, it returns the others with a
 // DamagedError.
-func (r *Repo) Jobs(stanza string) ([]Job, error) {
+func (r *Repo) Jobs(ctx context.Context, stanza string) ([]Job, error) {
 	folder := r.jobFolder(stanza)
 	path := filepath.Join(folder, runningLock)
 	for {
@@ -305,7 +305,7 @@ func readJobs(folder string) (jobs []Job, newest string, err error) {
 func (j Job) Same(other Job) bool { return j.name == other.name }
 
 // RequestCancel asks the process of a running job to cancel it.
-func (r *Repo) RequestCancel(stanza string, j Job) error {
+func (r *Repo) RequestCancel(ctx context.Context, stanza string, j Job) error {
 	if err := replaceFile(filepath.Join(r.jobFolder(stanza), cancelFile), []byte(j.name)); err != nil {
 		return fmt.Errorf("ask to cancel the job: %w", err)
 	}

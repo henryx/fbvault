@@ -42,15 +42,15 @@ func TestFolderName(t *testing.T) {
 func TestAdd(t *testing.T) {
 	path := t.TempDir()
 	r := New(path)
-	exists, err := r.StanzaExists("fb01")
+	exists, err := r.StanzaExists(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.False(t, exists)
-	require.NoError(t, r.CreateStanza("fb01"))
-	exists, err = r.StanzaExists("fb01")
+	require.NoError(t, r.CreateStanza(t.Context(), "fb01"))
+	exists, err = r.StanzaExists(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.True(t, exists)
 
-	none, err := r.Backups("fb01", "Sales")
+	none, err := r.Backups(t.Context(), "fb01", "Sales")
 	require.NoError(t, err)
 	assert.Empty(t, none)
 
@@ -75,7 +75,7 @@ func TestAdd(t *testing.T) {
 		assert.Equal(t, int64(4), added.Size)
 		want = append(want, added)
 	}
-	got, err := r.Backups("fb01", "Sales")
+	got, err := r.Backups(t.Context(), "fb01", "Sales")
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 }
@@ -86,7 +86,7 @@ func TestBackupsWithoutMode(t *testing.T) {
 	folder := filepath.Join(r.databaseFolder("fb01", "Sales"), "20261217-150000F")
 	require.NoError(t, os.MkdirAll(folder, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(folder, infoFile), []byte(`{"id": "20261217-150000F", "type": "full"}`), 0o600))
-	backups, err := r.Backups("fb01", "Sales")
+	backups, err := r.Backups(t.Context(), "fb01", "Sales")
 	require.NoError(t, err)
 	require.Len(t, backups, 1)
 	assert.Equal(t, Physical, backups[0].Mode)
@@ -114,7 +114,7 @@ func TestAddWithoutSync(t *testing.T) {
 	_, err := r.Add(t.Context(), "fb01", Backup{ID: "1F", Database: "Sales", Type: Full}, "none", strings.NewReader("data"))
 	require.NoError(t, os.Chmod(folder, 0o700)) //nolint:gosec // a folder
 	require.ErrorContains(t, err, "the backup 1F is stored")
-	backups, err := r.Backups("fb01", "Sales")
+	backups, err := r.Backups(t.Context(), "fb01", "Sales")
 	require.NoError(t, err)
 	assert.Len(t, backups, 1)
 }
@@ -123,17 +123,17 @@ func TestBackupsWithoutDescription(t *testing.T) {
 	r := New(t.TempDir())
 	folder := filepath.Join(r.databaseFolder("fb01", "Sales"), "20261217-150000F")
 	require.NoError(t, os.MkdirAll(folder, 0o750))
-	_, err := r.Backups("fb01", "Sales")
+	_, err := r.Backups(t.Context(), "fb01", "Sales")
 	require.ErrorContains(t, err, "20261217-150000F")
 
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "backup.json"), []byte(`{"id": "other"}`), 0o600))
-	_, err = r.Backups("fb01", "Sales")
+	_, err = r.Backups(t.Context(), "fb01", "Sales")
 	assert.ErrorContains(t, err, "other")
 }
 
 func TestChain(t *testing.T) {
 	r := New(t.TempDir())
-	_, err := r.Chain("fb01", "Sales", "")
+	_, err := r.Chain(t.Context(), "fb01", "Sales", "")
 	require.ErrorContains(t, err, "no backup")
 
 	start := time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC)
@@ -158,7 +158,7 @@ func TestChain(t *testing.T) {
 		full2: {full2},
 		diff1: {full1, diff1},
 	} {
-		chain, err := r.Chain("fb01", "Sales", id)
+		chain, err := r.Chain(t.Context(), "fb01", "Sales", id)
 		require.NoError(t, err)
 		ids := []string{}
 		for _, b := range chain {
@@ -170,8 +170,8 @@ func TestChain(t *testing.T) {
 		}
 		assert.Equal(t, want, ids, id)
 	}
-	_, err = r.Chain("fb01", "Sales", orphan)
+	_, err = r.Chain(t.Context(), "fb01", "Sales", orphan)
 	require.ErrorContains(t, err, "20260101-000000F is not in the repository")
-	_, err = r.Chain("fb01", "Sales", "nosuch")
+	_, err = r.Chain(t.Context(), "fb01", "Sales", "nosuch")
 	assert.ErrorContains(t, err, "nosuch")
 }

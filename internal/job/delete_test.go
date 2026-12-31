@@ -40,7 +40,7 @@ func addBackups(t *testing.T, cfg *config.Config, databases ...string) (full1, d
 
 func listed(t *testing.T, cfg *config.Config, database string) []string {
 	t.Helper()
-	backups, err := List(slog.New(slog.DiscardHandler), cfg, database)
+	backups, err := List(t.Context(), slog.New(slog.DiscardHandler), cfg, database)
 	require.NoError(t, err)
 	result := []string{}
 	for _, b := range backups {
@@ -78,7 +78,7 @@ func TestExpire(t *testing.T) {
 
 	require.ErrorIs(t, Expire(t.Context(), logger, cfg, ""), config.ErrMissing)
 	cfg.RetentionFull = 1
-	expired, err := ListExpired(cfg, "")
+	expired, err := ListExpired(t.Context(), cfg, "")
 	require.NoError(t, err)
 	assert.Len(t, expired, 4)
 	ctx, cancel := context.WithCancel(t.Context())

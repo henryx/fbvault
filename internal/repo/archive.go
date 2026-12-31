@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,7 +21,7 @@ func (r *Repo) lockedFile(stanza, database string) string {
 // that a later command can unlock it if this one is killed. guid is that of the
 // lock, or empty before it is known. The caller must have the lock of the
 // stanza.
-func (r *Repo) MarkLocked(stanza, database, guid string) error {
+func (r *Repo) MarkLocked(ctx context.Context, stanza, database, guid string) error {
 	if err := replaceFile(r.lockedFile(stanza, database), []byte(guid)); err != nil {
 		return fmt.Errorf("record that the database is locked: %w", err)
 	}
@@ -28,7 +29,7 @@ func (r *Repo) MarkLocked(stanza, database, guid string) error {
 }
 
 // Locked tells whether MarkLocked recorded a database, and with which GUID.
-func (r *Repo) Locked(stanza, database string) (guid string, locked bool, err error) {
+func (r *Repo) Locked(ctx context.Context, stanza, database string) (guid string, locked bool, err error) {
 	data, err := os.ReadFile(r.lockedFile(stanza, database))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", false, nil
@@ -40,7 +41,7 @@ func (r *Repo) Locked(stanza, database string) (guid string, locked bool, err er
 }
 
 // LockedDatabases returns the databases that MarkLocked recorded.
-func (r *Repo) LockedDatabases(stanza string) ([]string, error) {
+func (r *Repo) LockedDatabases(ctx context.Context, stanza string) ([]string, error) {
 	entries, err := os.ReadDir(r.jobFolder(stanza))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -64,7 +65,7 @@ func (r *Repo) LockedDatabases(stanza string) ([]string, error) {
 }
 
 // UnmarkLocked forgets what MarkLocked recorded.
-func (r *Repo) UnmarkLocked(stanza, database string) error {
+func (r *Repo) UnmarkLocked(ctx context.Context, stanza, database string) error {
 	if err := os.Remove(r.lockedFile(stanza, database)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("record that the database is unlocked: %w", err)
 	}

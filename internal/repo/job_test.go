@@ -13,14 +13,14 @@ import (
 
 func TestJobs(t *testing.T) {
 	r := New(t.TempDir())
-	jobs, err := r.Jobs("fb01")
+	jobs, err := r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.Empty(t, jobs)
 
 	j, err := r.StartJob(t.Context(), "fb01", "backup", "Sales")
 	require.NoError(t, err)
-	require.NoError(t, j.Step("copying"))
-	jobs, err = r.Jobs("fb01")
+	require.NoError(t, j.Step(t.Context(), "copying"))
+	jobs, err = r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	assert.Equal(t, Running, jobs[0].State)
@@ -28,18 +28,18 @@ func TestJobs(t *testing.T) {
 	assert.Equal(t, os.Getpid(), jobs[0].PID)
 	assert.Nil(t, jobs[0].Ended)
 
-	requested, err := j.CancelRequested()
+	requested, err := j.CancelRequested(t.Context())
 	require.NoError(t, err)
 	assert.False(t, requested)
-	require.NoError(t, r.RequestCancel("fb01", jobs[0]))
-	requested, err = j.CancelRequested()
+	require.NoError(t, r.RequestCancel(t.Context(), "fb01", jobs[0]))
+	requested, err = j.CancelRequested(t.Context())
 	require.NoError(t, err)
 	assert.True(t, requested)
 
 	j.SetBackup("ID")
-	require.NoError(t, j.Finish(Completed, "ID"))
+	require.NoError(t, j.Finish(t.Context(), Completed, "ID"))
 	first := jobs[0]
-	jobs, err = r.Jobs("fb01")
+	jobs, err = r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.Equal(t, Completed, jobs[0].State)
 	assert.Equal(t, "ID", *jobs[0].Backup)
@@ -49,21 +49,21 @@ func TestJobs(t *testing.T) {
 	// The request was for the first job.
 	j, err = r.StartJob(t.Context(), "fb01", "restore", "Sales")
 	require.NoError(t, err)
-	requested, err = j.CancelRequested()
+	requested, err = j.CancelRequested(t.Context())
 	require.NoError(t, err)
 	assert.False(t, requested)
 
 	// As when the process dies: the lock goes, the record stays.
 	require.NoError(t, j.lock.Release())
-	jobs, err = r.Jobs("fb01")
+	jobs, err = r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.Equal(t, []string{Interrupted, Completed}, []string{jobs[0].State, jobs[1].State})
 	j, err = r.StartJob(t.Context(), "fb01", "restore", "Sales")
 	require.NoError(t, err)
-	jobs, err = r.Jobs("fb01")
+	jobs, err = r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.Equal(t, []string{Running, Interrupted, Completed}, []string{jobs[0].State, jobs[1].State, jobs[2].State})
-	require.NoError(t, j.Finish(Failed, "error"))
+	require.NoError(t, j.Finish(t.Context(), Failed, "error"))
 }
 
 func TestJobsKept(t *testing.T) {
@@ -71,9 +71,9 @@ func TestJobsKept(t *testing.T) {
 	for i := range keptJobs + 5 {
 		j, err := r.StartJob(t.Context(), "fb01", "backup", fmt.Sprint(i))
 		require.NoError(t, err)
-		require.NoError(t, j.Finish(Completed, ""))
+		require.NoError(t, j.Finish(t.Context(), Completed, ""))
 	}
-	jobs, err := r.Jobs("fb01")
+	jobs, err := r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	require.Len(t, jobs, keptJobs)
 	assert.Equal(t, fmt.Sprint(keptJobs+4), jobs[0].Database)
@@ -97,21 +97,21 @@ func TestJobsAfterFutureOnes(t *testing.T) {
 		if i == 0 {
 			require.NoError(t, j.lock.Release()) // it was killed
 		} else {
-			require.NoError(t, j.Finish(Completed, ""))
+			require.NoError(t, j.Finish(t.Context(), Completed, ""))
 		}
 		inFuture(t, j, i)
 	}
 	for range 2 {
 		j, err := r.StartJob(t.Context(), "fb01", "backup", "Now")
 		require.NoError(t, err)
-		jobs, err := r.Jobs("fb01")
+		jobs, err := r.Jobs(t.Context(), "fb01")
 		require.NoError(t, err)
 		require.Len(t, jobs, keptJobs)
 		assert.Equal(t, "Now", jobs[keptJobs-1].Database, "its record is kept")
 		for i, job := range jobs {
 			assert.Equal(t, i == keptJobs-1, job.State == Running, i)
 		}
-		require.NoError(t, j.Finish(Completed, ""))
+		require.NoError(t, j.Finish(t.Context(), Completed, ""))
 	}
 }
 
@@ -121,10 +121,10 @@ func TestJobsOfOldVersion(t *testing.T) {
 	j, err := r.StartJob(t.Context(), "fb01", "backup", "Sales")
 	require.NoError(t, err)
 	require.NoError(t, os.Truncate(filepath.Join(j.folder, runningLock), 0))
-	jobs, err := r.Jobs("fb01")
+	jobs, err := r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.Equal(t, Running, jobs[0].State)
-	require.NoError(t, j.Finish(Completed, ""))
+	require.NoError(t, j.Finish(t.Context(), Completed, ""))
 }
 
 // None of these jobs is interrupted, whenever Jobs looks.
@@ -136,7 +136,7 @@ func TestJobsWhileTheyChange(t *testing.T) {
 		for range 60 {
 			j, err := r.StartJob(t.Context(), "fb01", "backup", "Sales")
 			if err == nil {
-				err = j.Finish(Completed, "")
+				err = j.Finish(t.Context(), Completed, "")
 			}
 			if err != nil {
 				done <- err
@@ -152,7 +152,7 @@ func TestJobsWhileTheyChange(t *testing.T) {
 			return
 		default:
 		}
-		jobs, err := r.Jobs("fb01")
+		jobs, err := r.Jobs(t.Context(), "fb01")
 		require.NoError(t, err)
 		for _, j := range jobs {
 			assert.NotEqual(t, Interrupted, j.State)

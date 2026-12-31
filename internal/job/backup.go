@@ -32,7 +32,7 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Sou
 	}
 	defer func() { err = errors.Join(err, held.Release()) }()
 
-	if err := requireStanza(cfg, repository); err != nil {
+	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err
 	}
 	var id string
@@ -56,7 +56,7 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 	logger := t.logger
 	// A damaged one must not prevent new ones: the server chooses the base, and
 	// store checks that it is one of the others.
-	backups, err := repository.Backups(cfg.Stanza, database)
+	backups, err := repository.Backups(ctx, cfg.Stanza, database)
 	if err := warnDamaged(logger, err); err != nil {
 		return "", err
 	}
@@ -72,7 +72,7 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 			return "", err
 		}
 	}
-	if err := t.step("connecting to the server"); err != nil {
+	if err := t.step(ctx, "connecting to the server"); err != nil {
 		return "", err
 	}
 	version, err := fb.Version(ctx)
@@ -109,7 +109,7 @@ func backup(ctx context.Context, t *tracker, cfg *config.Config, repository *rep
 // backupToSpool makes the backup b, physical or logical: the server writes it to
 // the spool folder.
 func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Source, b repo.Backup, base base) (added repo.Backup, err error) {
-	if err := t.step("the server is making the backup"); err != nil {
+	if err := t.step(ctx, "the server is making the backup"); err != nil {
 		return b, err
 	}
 	var file firebird.File
@@ -131,7 +131,7 @@ func backupToSpool(ctx context.Context, t *tracker, cfg *config.Config, reposito
 		}
 		err = errors.Join(err, closeErr)
 	}()
-	if err := t.step("storing the backup in the repository"); err != nil {
+	if err := t.step(ctx, "storing the backup in the repository"); err != nil {
 		return b, err
 	}
 	return store(ctx, cfg, repository, b, base, file)
@@ -226,8 +226,8 @@ func store(ctx context.Context, cfg *config.Config, repository *repo.Repo, b rep
 
 func isFull(b repo.Backup) bool { return b.Type == repo.Full }
 
-func requireStanza(cfg *config.Config, repository *repo.Repo) error {
-	exists, err := repository.StanzaExists(cfg.Stanza)
+func requireStanza(ctx context.Context, cfg *config.Config, repository *repo.Repo) error {
+	exists, err := repository.StanzaExists(ctx, cfg.Stanza)
 	if err != nil {
 		return err
 	}

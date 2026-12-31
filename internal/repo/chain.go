@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"context"
 	"fmt"
 	"slices"
 )
@@ -8,8 +9,8 @@ import (
 // Chain returns the backups to restore, in order, for the one with an ID, or
 // for the latest one if id is empty. If the database has damaged backups, it
 // can't tell which is the latest.
-func (r *Repo) Chain(stanza, database, id string) ([]Backup, error) {
-	backups, err := r.Backups(stanza, database)
+func (r *Repo) Chain(ctx context.Context, stanza, database, id string) ([]Backup, error) {
+	backups, err := r.Backups(ctx, stanza, database)
 	damaged := DamagedIn(err)
 	if err != nil && damaged == nil {
 		return nil, err

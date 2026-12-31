@@ -28,18 +28,18 @@ func TestDamagedBackups(t *testing.T) {
 			writeInfo(t, r, "/data/a b.fdb", "F2", good)
 			writeInfo(t, r, "HR", "F2", good)
 
-			backups, err := r.AllBackups("fb01")
+			backups, err := r.AllBackups(t.Context(), "fb01")
 			require.ErrorContains(t, err, path)
 			assert.Equal(t, []string{"F2", "F2"}, ids(backups))
 			damaged := DamagedIn(err)
 			require.Len(t, damaged, 1)
 			assert.Equal(t, []string{"/data/a b.fdb", "F1", path}, []string{damaged[0].Database, damaged[0].ID, damaged[0].Path})
 
-			_, err = r.Backups("fb01", "HR")
+			_, err = r.Backups(t.Context(), "fb01", "HR")
 			require.NoError(t, err)
-			_, err = r.Chain("fb01", "/data/a b.fdb", "")
+			_, err = r.Chain(t.Context(), "fb01", "/data/a b.fdb", "")
 			require.ErrorContains(t, err, "--set")
-			chain, err := r.Chain("fb01", "/data/a b.fdb", "F2")
+			chain, err := r.Chain(t.Context(), "fb01", "/data/a b.fdb", "F2")
 			require.NoError(t, err)
 			assert.Equal(t, []string{"F2"}, ids(chain))
 		})
@@ -51,9 +51,9 @@ func TestMissingDescription(t *testing.T) {
 	r := New(t.TempDir())
 	require.NoError(t, os.Remove(writeInfo(t, r, "Sales", "F1", "")))
 	writeInfo(t, r, "Sales", "D1", `{"id": "D1", "type": "diff", "based-on": "F1"}`)
-	_, err := r.Backups("fb01", "Sales")
+	_, err := r.Backups(t.Context(), "fb01", "Sales")
 	assert.Len(t, DamagedIn(err), 1)
-	_, err = r.Chain("fb01", "Sales", "D1")
+	_, err = r.Chain(t.Context(), "fb01", "Sales", "D1")
 	assert.Len(t, DamagedIn(err), 1, "the error tells why the chain is not complete")
 }
 
@@ -66,7 +66,7 @@ func TestStrayFile(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "notes.txt"), nil, 0o600))
 	require.NoError(t, os.Symlink(elsewhere, filepath.Join(folder, "F2")))
 
-	backups, err := r.Backups("fb01", "Sales")
+	backups, err := r.Backups(t.Context(), "fb01", "Sales")
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"F1", "F2"}, ids(backups))
 }
@@ -83,14 +83,14 @@ func TestDamagedJobs(t *testing.T) {
 	require.NoError(t, os.Truncate(path, 0))
 
 	// The lock is of the damaged one.
-	jobs, err := r.Jobs("fb01")
+	jobs, err := r.Jobs(t.Context(), "fb01")
 	require.Len(t, DamagedIn(err), 1)
 	assert.Equal(t, path, DamagedIn(err)[0].Path)
 	require.Len(t, jobs, 1)
 	assert.Equal(t, Interrupted, jobs[0].State)
 
-	require.NoError(t, j.Finish(Completed, ""))
-	jobs, err = r.Jobs("fb01")
+	require.NoError(t, j.Finish(t.Context(), Completed, ""))
+	jobs, err = r.Jobs(t.Context(), "fb01")
 	require.NoError(t, err)
 	assert.Len(t, jobs, 2)
 }
@@ -98,8 +98,8 @@ func TestDamagedJobs(t *testing.T) {
 func TestOnlyDamagedBackups(t *testing.T) {
 	r := New(t.TempDir())
 	writeInfo(t, r, "Sales", "F1", "")
-	_, err := r.Chain("fb01", "Sales", "F1")
+	_, err := r.Chain(t.Context(), "fb01", "Sales", "F1")
 	assert.Len(t, DamagedIn(err), 1)
-	_, err = r.Chain("fb01", "Sales", "nosuch")
+	_, err = r.Chain(t.Context(), "fb01", "Sales", "nosuch")
 	assert.ErrorContains(t, err, "the backup nosuch is not in the repository")
 }

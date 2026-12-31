@@ -27,7 +27,7 @@ const (
 // timeout. Then it unlocks the databases that killed archive backups left locked.
 func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unlocker, force bool, timeout time.Duration) (err error) {
 	repository := repo.New(cfg.RepoPath)
-	if err := requireStanza(cfg, repository); err != nil {
+	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err
 	}
 	held, err := lockForUnlock(logger, cfg, repository)
@@ -42,7 +42,7 @@ func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unl
 	}
 	defer func() { err = errors.Join(err, held.Release()) }()
 
-	databases, err := repository.LockedDatabases(cfg.Stanza)
+	databases, err := repository.LockedDatabases(ctx, cfg.Stanza)
 	if err != nil {
 		return err
 	}
