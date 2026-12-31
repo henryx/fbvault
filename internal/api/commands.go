@@ -67,8 +67,16 @@ type settings struct {
 	DataLocalPath     string `short:"B" placeholder:"PATH" help:"For archive backups: the same folder, as FBVault sees it (default: the one of --data-path)."`
 	CompressType      string `short:"Z" placeholder:"TYPE" help:"How to compress backups: zst, gz or none (default: ${compress_type_default})."`
 	LockPath          string `short:"X" placeholder:"PATH" help:"A folder for the stanza lock (default: in the repository)."`
-	RepoType          string `short:"T" placeholder:"TYPE" help:"Where the repository is: only local, a folder (default: ${repo_type_default})."`
-	RepoPath          string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default})."`
+	RepoType          string `short:"T" placeholder:"TYPE" help:"Where the repository is: local, a folder; or s3, a bucket of Amazon S3 or of a compatible server (default: ${repo_type_default})."`
+	RepoPath          string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default}); with s3, the prefix of the objects in the bucket (default: /)."`
+	RepoS3Bucket      string `name:"repo-s3-bucket" placeholder:"NAME" help:"The bucket, which must exist."`
+	RepoS3Endpoint    string `name:"repo-s3-endpoint" placeholder:"URL" help:"The S3 server, as https://HOST[:PORT] (default: that of Amazon S3 for the region)."`
+	RepoS3Region      string `name:"repo-s3-region" placeholder:"REGION" help:"The region of the bucket."`
+	RepoS3URIStyle    string `name:"repo-s3-uri-style" placeholder:"STYLE" help:"Where the URLs have the bucket: host, or path, which compatible servers usually need (default: ${repo_s3_uri_style_default})."`
+	RepoS3Key         string `name:"repo-s3-key" placeholder:"KEY" help:"The access key."`
+	RepoS3KeySecret   string `name:"repo-s3-key-secret" placeholder:"SECRET" help:"The secret key. Other users of the host can see it: prefer the configuration file."`
+	RepoS3CAFile      string `name:"repo-s3-ca-file" placeholder:"FILE" help:"The CA that signs the certificate of the S3 server (default: those of the system)."`
+	RepoS3VerifyTLS   bool   `name:"repo-s3-verify-tls" help:"Whether to check the certificate of the S3 server; =false is not safe (default: ${repo_s3_verify_tls_default})."`
 	RepoRetentionFull string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps in each mode, with those based on them (default: all)."`
 	RepoExpireAuto    bool   `short:"E" help:"After each backup, expire the old ones of its database."`
 	StanzaKey         string `short:"K" placeholder:"KEY" help:"The key that the stanza has here and in the file of its agent. Other users of the host can see it: prefer the configuration file."`

@@ -142,7 +142,11 @@ func collectStanza(values map[string]string, stanzas map[string]any, name string
 	}); err != nil {
 		return err
 	}
-	if err := collect(values, repo, path+".repo", map[string]string{"type": repoType, "path": repoPath, "retention-full": retentionFull, "expire-auto": expireAuto}); err != nil {
+	if err := collect(values, repo, path+".repo", map[string]string{
+		"type": repoType, "path": repoPath, "retention-full": retentionFull, "expire-auto": expireAuto,
+		"s3-bucket": s3Bucket, "s3-endpoint": s3Endpoint, "s3-region": s3Region, "s3-uri-style": s3URIStyle,
+		"s3-key": s3Key, "s3-key-secret": s3KeySecret, "s3-ca-file": s3CAFile, "s3-verify-tls": s3VerifyTLS,
+	}); err != nil {
 		return err
 	}
 	return collect(values, agent, path+".agent", map[string]string{
