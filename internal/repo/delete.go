@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,7 +17,7 @@ const deletedBackup = ".deleted" // the backup being deleted
 // Delete deletes a backup. It disappears from the repository at once, even if
 // the command is then interrupted. The caller must have the lock of the stanza,
 // and delete the backups that need this one before it.
-func (r *Repo) Delete(stanza string, b Backup) error {
+func (r *Repo) Delete(ctx context.Context, stanza string, b Backup) error {
 	folder := r.databaseFolder(stanza, b.Database)
 	if err := cleanFolder(folder); err != nil {
 		return err

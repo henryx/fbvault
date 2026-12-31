@@ -15,12 +15,12 @@ import (
 func TestCreateStanza(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "repo")
 	r := New(path)
-	require.NoError(t, r.CreateStanza("fb01"))
+	require.NoError(t, r.CreateStanza(t.Context(), "fb01"))
 	backup := filepath.Join(path, "backup", "fb01", "a-backup")
 	require.NoError(t, os.WriteFile(backup, nil, 0o600))
 
-	require.NoError(t, r.CreateStanza("fb01"))
-	require.NoError(t, r.CreateStanza("fb02"))
+	require.NoError(t, r.CreateStanza(t.Context(), "fb01"))
+	require.NoError(t, r.CreateStanza(t.Context(), "fb02"))
 	assert.FileExists(t, backup)
 	assert.DirExists(t, filepath.Join(path, "backup", "fb02"))
 }
@@ -40,16 +40,16 @@ func TestNewFoldersAreSynced(t *testing.T) {
 	t.Run("stanza", func(t *testing.T) {
 		parent := t.TempDir()
 		r := New(filepath.Join(parent, "repo"))
-		unreadable(t, parent, func() { require.ErrorContains(t, r.CreateStanza("fb01"), "sync") })
-		require.NoError(t, r.CreateStanza("fb01"))
+		unreadable(t, parent, func() { require.ErrorContains(t, r.CreateStanza(t.Context(), "fb01"), "sync") })
+		require.NoError(t, r.CreateStanza(t.Context(), "fb01"))
 		unreadable(t, filepath.Join(parent, "repo", "backup"), func() {
-			require.NoError(t, r.CreateStanza("fb01"), "nothing is new")
-			require.ErrorContains(t, r.CreateStanza("fb02"), "sync")
+			require.NoError(t, r.CreateStanza(t.Context(), "fb01"), "nothing is new")
+			require.ErrorContains(t, r.CreateStanza(t.Context(), "fb02"), "sync")
 		})
 	})
 	t.Run("database", func(t *testing.T) {
 		r := New(t.TempDir())
-		require.NoError(t, r.CreateStanza("fb01"))
+		require.NoError(t, r.CreateStanza(t.Context(), "fb01"))
 		add := func(id, database string) error {
 			_, err := r.Add(t.Context(), "fb01", Backup{ID: id, Database: database, Type: Full}, storage.None, strings.NewReader("data"))
 			return err
@@ -59,7 +59,7 @@ func TestNewFoldersAreSynced(t *testing.T) {
 			require.NoError(t, add("2F", "Sales"), "nothing is new")
 			require.ErrorContains(t, add("1F", "HR"), "sync")
 		})
-		backups, err := r.Backups("fb01", "HR")
+		backups, err := r.Backups(t.Context(), "fb01", "HR")
 		require.NoError(t, err)
 		assert.Empty(t, backups, "it fails before it stores the backup")
 	})
@@ -68,9 +68,9 @@ func TestNewFoldersAreSynced(t *testing.T) {
 func TestCreateStanzaOverFile(t *testing.T) {
 	path := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(path, "backup"), nil, 0o600))
-	require.ErrorContains(t, New(path).CreateStanza("fb01"), "not a directory")
+	require.ErrorContains(t, New(path).CreateStanza(t.Context(), "fb01"), "not a directory")
 	require.NoError(t, os.Remove(filepath.Join(path, "backup")))
 	require.NoError(t, os.Mkdir(filepath.Join(path, "backup"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(path, "backup", "fb01"), nil, 0o600))
-	require.ErrorContains(t, New(path).CreateStanza("fb01"), "not a directory")
+	require.ErrorContains(t, New(path).CreateStanza(t.Context(), "fb01"), "not a directory")
 }

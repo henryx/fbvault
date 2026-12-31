@@ -22,7 +22,7 @@ func Restore(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Fi
 	}
 	defer func() { err = errors.Join(err, held.Release()) }()
 
-	if err := requireStanza(cfg, repository); err != nil {
+	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err
 	}
 	return track(ctx, logger, cfg, repository, "restore", database, func(ctx context.Context, t *tracker) error {
@@ -32,13 +32,13 @@ func Restore(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Fi
 
 func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *repo.Repo, fb Firebird, database, id, target string) (err error) {
 	logger := t.logger
-	chain, err := repository.Chain(cfg.Stanza, database, id)
+	chain, err := repository.Chain(ctx, cfg.Stanza, database, id)
 	if err != nil {
 		return err
 	}
 	last := chain[len(chain)-1]
 	t.job.SetBackup(last.ID)
-	if err := t.step("connecting to the server"); err != nil {
+	if err := t.step(ctx, "connecting to the server"); err != nil {
 		return err
 	}
 	// Copying a large backup is for nothing if the server can't be reached.
@@ -53,7 +53,7 @@ func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	}
 	logger.Info("restore started", "database", database, "id", last.ID, "target", target)
 
-	if err := t.step("copying the backup to the spool folder"); err != nil {
+	if err := t.step(ctx, "copying the backup to the spool folder"); err != nil {
 		return err
 	}
 	names := make([]string, 0, len(chain))
@@ -74,7 +74,7 @@ func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 			return fmt.Errorf("the backup %s can't be restored: %w", b.ID, err)
 		}
 	}
-	if err := t.step("the server is restoring the backup"); err != nil {
+	if err := t.step(ctx, "the server is restoring the backup"); err != nil {
 		return err
 	}
 	if last.Mode == repo.Logical {
@@ -92,12 +92,12 @@ func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 
 // ListFiles prints the files that Restore would read, one for each line and in
 // order. It takes no lock and doesn't use the server.
-func ListFiles(cfg *config.Config, stdout io.Writer, database, id string) error {
+func ListFiles(ctx context.Context, cfg *config.Config, stdout io.Writer, database, id string) error {
 	repository := repo.New(cfg.RepoPath)
-	if err := requireStanza(cfg, repository); err != nil {
+	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err
 	}
-	chain, err := repository.Chain(cfg.Stanza, database, id)
+	chain, err := repository.Chain(ctx, cfg.Stanza, database, id)
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@
 package repo
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -33,7 +34,7 @@ func (r *Repo) LockFolder() string {
 
 // CreateLockFolder creates the folder of the stanza locks, if it is missing, and
 // so that of the repository.
-func (r *Repo) CreateLockFolder() error {
+func (r *Repo) CreateLockFolder(ctx context.Context) error {
 	if err := makeFolder(r.LockFolder()); err != nil {
 		return fmt.Errorf("create the repository: %w", err)
 	}
@@ -42,7 +43,7 @@ func (r *Repo) CreateLockFolder() error {
 
 // CreateStanza creates the folders of a stanza. It keeps what they have if they
 // exist.
-func (r *Repo) CreateStanza(stanza string) error {
+func (r *Repo) CreateStanza(ctx context.Context, stanza string) error {
 	if err := makeFolder(r.stanzaFolder(stanza)); err != nil {
 		return fmt.Errorf("create the stanza in the repository: %w", err)
 	}

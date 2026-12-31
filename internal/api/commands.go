@@ -111,7 +111,7 @@ type restoreCmd struct {
 // Run is called by kong.
 func (r *restoreCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
 	if r.ListFiles {
-		return job.ListFiles(cfg, stdout, r.DB, r.Set)
+		return job.ListFiles(ctx, cfg, stdout, r.DB, r.Set)
 	}
 	fb, err := newFirebird(ctx, logger, cfg)
 	if err != nil {
@@ -131,8 +131,8 @@ type listCmd struct {
 }
 
 // Run is called by kong.
-func (l *listCmd) Run(logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
-	backups, err := job.List(logger, cfg, l.DB)
+func (l *listCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
+	backups, err := job.List(ctx, logger, cfg, l.DB)
 	if err != nil {
 		return err
 	}
@@ -192,8 +192,8 @@ type statusCmd struct {
 }
 
 // Run is called by kong.
-func (s *statusCmd) Run(logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
-	jobs, err := job.Status(logger, cfg)
+func (s *statusCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Config, stdout io.Writer) error {
+	jobs, err := job.Status(ctx, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func (e *expireCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Co
 	if !e.DryRun {
 		return job.Expire(ctx, logger, cfg, e.DB)
 	}
-	backups, err := job.ListExpired(cfg, e.DB)
+	backups, err := job.ListExpired(ctx, cfg, e.DB)
 	if err != nil && repo.DamagedIn(err) == nil {
 		return err
 	}

@@ -24,9 +24,9 @@ type tracker struct {
 }
 
 // step records what the job starts to do.
-func (t *tracker) step(message string) error {
+func (t *tracker) step(ctx context.Context, message string) error {
 	t.logger.Debug(message)
-	return t.job.Step(message)
+	return t.job.Step(ctx, message)
 }
 
 // track runs a job and records it in the repository, for status and cancel. It
@@ -61,7 +61,7 @@ func track(ctx context.Context, logger *slog.Logger, cfg *config.Config, reposit
 	default:
 		message = t.result
 	}
-	finishErr := running.Finish(state, message)
+	finishErr := running.Finish(ctx, state, message)
 	if finishErr != nil && err == nil {
 		// What it did stays done, and expiring the old backups may free the disk.
 		logger.Warn("the job succeeded, but its record can't be written: status may show it as interrupted", "command", command, "database", database, "error", finishErr)
@@ -81,7 +81,7 @@ func watchCancel(ctx context.Context, cancel context.CancelFunc, logger *slog.Lo
 			return
 		case <-ticker.C:
 		}
-		requested, err := running.CancelRequested()
+		requested, err := running.CancelRequested(ctx)
 		if err != nil {
 			// The job is more important: go on, and try again.
 			logger.Warn("can't tell whether to cancel the job", "error", err)
@@ -97,12 +97,12 @@ func watchCancel(ctx context.Context, cancel context.CancelFunc, logger *slog.Lo
 // Status returns the last backups and restores of a stanza, the newest first.
 // It takes no lock and doesn't use the server. It logs a warning for each
 // damaged record.
-func Status(logger *slog.Logger, cfg *config.Config) ([]repo.Job, error) {
+func Status(ctx context.Context, logger *slog.Logger, cfg *config.Config) ([]repo.Job, error) {
 	repository := repo.New(cfg.RepoPath)
-	if err := requireStanza(cfg, repository); err != nil {
+	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return nil, err
 	}
-	jobs, err := repository.Jobs(cfg.Stanza)
+	jobs, err := repository.Jobs(ctx, cfg.Stanza)
 	return jobs, warnDamaged(logger, err)
 }
 
@@ -110,7 +110,7 @@ func Status(logger *slog.Logger, cfg *config.Config) ([]repo.Job, error) {
 // until it ends. It fails if none is running, or if the job ended in another
 // way.
 func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error {
-	jobs, err := Status(logger, cfg)
+	jobs, err := Status(ctx, logger, cfg)
 	if err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error 
 	}
 	target := jobs[i]
 	repository := repo.New(cfg.RepoPath)
-	if err := repository.RequestCancel(cfg.Stanza, target); err != nil {
+	if err := repository.RequestCancel(ctx, cfg.Stanza, target); err != nil {
 		return err
 	}
 	logger.Info("cancelling", "command", target.Command, "database", target.Database, "host", target.Host, "pid", target.PID)
@@ -131,7 +131,7 @@ func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error 
 			return fmt.Errorf("wait for the end of the job: %w", ctx.Err())
 		case <-time.After(cancelPoll / 5):
 		}
-		if jobs, err = repository.Jobs(cfg.Stanza); err != nil && repo.DamagedIn(err) == nil {
+		if jobs, err = repository.Jobs(ctx, cfg.Stanza); err != nil && repo.DamagedIn(err) == nil {
 			return err
 		}
 		if err != nil && !slices.ContainsFunc(jobs, target.Same) {

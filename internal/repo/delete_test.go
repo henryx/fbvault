@@ -84,16 +84,16 @@ func TestDelete(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, ".deleted", "a"), 0o750))
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, ".new"), 0o750))
 
-	require.NoError(t, r.Delete("fb01", backups[0]))
-	left, err := r.Backups("fb01", "Sales")
+	require.NoError(t, r.Delete(t.Context(), "fb01", backups[0]))
+	left, err := r.Backups(t.Context(), "fb01", "Sales")
 	require.NoError(t, err)
 	assert.Equal(t, backups[1:], left)
 	entries, err := os.ReadDir(folder)
 	require.NoError(t, err)
 	assert.Len(t, entries, 1)
 
-	require.Error(t, r.Delete("fb01", backups[0]), "it is already deleted")
-	require.NoError(t, r.Delete("fb01", backups[1]))
+	require.Error(t, r.Delete(t.Context(), "fb01", backups[0]), "it is already deleted")
+	require.NoError(t, r.Delete(t.Context(), "fb01", backups[1]))
 	assert.NoDirExists(t, folder)
 	assert.DirExists(t, r.stanzaFolder("fb01"))
 }

@@ -86,7 +86,7 @@ func (b Backup) dataFile() string {
 }
 
 // StanzaExists tells whether stanza-create created a stanza.
-func (r *Repo) StanzaExists(stanza string) (bool, error) {
+func (r *Repo) StanzaExists(ctx context.Context, stanza string) (bool, error) {
 	_, err := os.Stat(r.stanzaFolder(stanza))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -98,7 +98,7 @@ func (r *Repo) StanzaExists(stanza string) (bool, error) {
 }
 
 // BackupExists tells whether a backup is in the repository, damaged or not.
-func (r *Repo) BackupExists(stanza string, b Backup) (bool, error) {
+func (r *Repo) BackupExists(ctx context.Context, stanza string, b Backup) (bool, error) {
 	_, err := os.Stat(filepath.Join(r.databaseFolder(stanza, b.Database), b.ID))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -112,7 +112,7 @@ func (r *Repo) BackupExists(stanza string, b Backup) (bool, error) {
 // AllBackups returns the backups of all the databases of a stanza. Those of a
 // database are together, by start time. If some are damaged, it returns the
 // others with a DamagedError.
-func (r *Repo) AllBackups(stanza string) ([]Backup, error) {
+func (r *Repo) AllBackups(ctx context.Context, stanza string) ([]Backup, error) {
 	entries, err := os.ReadDir(r.stanzaFolder(stanza))
 	if err != nil {
 		return nil, fmt.Errorf("list the databases: %w", err)
@@ -136,7 +136,7 @@ func (r *Repo) AllBackups(stanza string) ([]Backup, error) {
 
 // Backups returns the backups of a database, by start time. If some are
 // damaged, it returns the others with a DamagedError.
-func (r *Repo) Backups(stanza, database string) ([]Backup, error) {
+func (r *Repo) Backups(ctx context.Context, stanza, database string) ([]Backup, error) {
 	return readBackups(r.databaseFolder(stanza, database))
 }
 

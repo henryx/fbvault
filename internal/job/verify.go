@@ -42,7 +42,7 @@ type Verification struct {
 // results are by database and start time. It takes no lock and doesn't use the
 // server; it leaves out the backups that are deleted meanwhile.
 func Verify(ctx context.Context, logger *slog.Logger, cfg *config.Config, database, id string) ([]Verification, error) {
-	backups, err := readBackups(cfg, database)
+	backups, err := readBackups(ctx, cfg, database)
 	damaged := repo.DamagedIn(err)
 	if err != nil && damaged == nil {
 		return nil, err
@@ -108,7 +108,7 @@ func (v *Verification) check(ctx context.Context, logger *slog.Logger, cfg *conf
 			return fmt.Errorf("verify the backups: %w", cmp.Or(ctx.Err(), readErr))
 		}
 	}
-	exists, err := repository.BackupExists(cfg.Stanza, v.backup)
+	exists, err := repository.BackupExists(ctx, cfg.Stanza, v.backup)
 	if err != nil {
 		return err
 	}

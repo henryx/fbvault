@@ -36,20 +36,20 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 		err = errors.Join(err, closeErr)
 	}()
 
-	if err := t.step("locking the database"); err != nil {
+	if err := t.step(ctx, "locking the database"); err != nil {
 		return b, err
 	}
 	// The last moment: the lock doesn't stop for a cancellation.
 	if err := ctx.Err(); err != nil {
 		return b, fmt.Errorf("lock the database %s: %w", b.Database, err)
 	}
-	if err := repository.MarkLocked(cfg.Stanza, b.Database, ""); err != nil {
+	if err := repository.MarkLocked(ctx, cfg.Stanza, b.Database, ""); err != nil {
 		return b, err
 	}
 	// A cancelled request may lock the database all the same.
 	err = fb.LockDatabase(context.WithoutCancel(ctx), b.Database)
 	if firebird.Refused(err) {
-		return b, errors.Join(err, repository.UnmarkLocked(cfg.Stanza, b.Database))
+		return b, errors.Join(err, repository.UnmarkLocked(context.WithoutCancel(ctx), cfg.Stanza, b.Database))
 	}
 	if err != nil {
 		return b, fmt.Errorf("the database %s may be locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP: %w", b.Database, err)
@@ -59,12 +59,12 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 		// Also if the job is cancelled.
 		if guid != "" && errors.Is(checkLock(context.WithoutCancel(ctx), fb, database, guid), errLostLock) {
 			// If it is locked again, that lock is of someone else.
-			err = errors.Join(err, repository.UnmarkLocked(cfg.Stanza, b.Database))
+			err = errors.Join(err, repository.UnmarkLocked(context.WithoutCancel(ctx), cfg.Stanza, b.Database))
 			return
 		}
 		unlockErr := fb.UnlockDatabase(context.WithoutCancel(ctx), b.Database)
 		if unlockErr == nil {
-			unlockErr = repository.UnmarkLocked(cfg.Stanza, b.Database)
+			unlockErr = repository.UnmarkLocked(context.WithoutCancel(ctx), cfg.Stanza, b.Database)
 		} else {
 			unlockErr = fmt.Errorf("the database %s may still be locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP: %w", b.Database, unlockErr)
 		}
@@ -85,10 +85,10 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	if header.MoreFiles {
 		return b, moreFilesError(b.Database)
 	}
-	if err := repository.MarkLocked(cfg.Stanza, b.Database, header.GUID); err != nil {
+	if err := repository.MarkLocked(ctx, cfg.Stanza, b.Database, header.GUID); err != nil {
 		return b, err
 	}
-	if err := t.step("copying the database to the repository"); err != nil {
+	if err := t.step(ctx, "copying the database to the repository"); err != nil {
 		return b, err
 	}
 	guid = header.GUID
@@ -129,7 +129,7 @@ func checkLock(ctx context.Context, fb Unlocker, database firebird.Database, gui
 // unlockLeft unlocks a database that an archive backup left locked because it
 // was killed.
 func unlockLeft(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, fb Unlocker, name string) error {
-	guid, marked, err := repository.Locked(cfg.Stanza, name)
+	guid, marked, err := repository.Locked(ctx, cfg.Stanza, name)
 	if err != nil || !marked {
 		return err
 	}
@@ -150,7 +150,7 @@ func unlockLeft(ctx context.Context, logger *slog.Logger, cfg *config.Config, re
 			return err
 		}
 	}
-	return repository.UnmarkLocked(cfg.Stanza, name)
+	return repository.UnmarkLocked(context.WithoutCancel(ctx), cfg.Stanza, name)
 }
 
 // hasGUID tells whether the file of a database has the GUID of a lock.

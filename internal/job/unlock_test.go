@@ -67,7 +67,7 @@ func TestUnlockDatabases(t *testing.T) {
 	server.locked = true
 	marked := func() []string {
 		t.Helper()
-		databases, err := repo.New(cfg.RepoPath).LockedDatabases(cfg.Stanza)
+		databases, err := repo.New(cfg.RepoPath).LockedDatabases(t.Context(), cfg.Stanza)
 		require.NoError(t, err)
 		return databases
 	}

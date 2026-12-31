@@ -57,13 +57,13 @@ func backupConfig(t *testing.T) *config.Config {
 	t.Helper()
 	cfg := testConfig(t)
 	cfg.CompressType = "none"
-	require.NoError(t, repo.New(cfg.RepoPath).CreateStanza(cfg.Stanza))
+	require.NoError(t, repo.New(cfg.RepoPath).CreateStanza(t.Context(), cfg.Stanza))
 	return cfg
 }
 
 func stored(t *testing.T, cfg *config.Config) []repo.Backup {
 	t.Helper()
-	backups, err := repo.New(cfg.RepoPath).Backups(cfg.Stanza, "Sales")
+	backups, err := repo.New(cfg.RepoPath).Backups(t.Context(), cfg.Stanza, "Sales")
 	require.NoError(t, err)
 	return backups
 }

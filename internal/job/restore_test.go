@@ -75,7 +75,7 @@ func testRestore(t *testing.T) {
 	held, err := lock.Acquire(filepath.Join(cfg.RepoPath, "lock", "fb01.lock"))
 	require.NoError(t, err)
 	require.ErrorIs(t, run("", ""), lock.ErrLocked)
-	require.NoError(t, ListFiles(cfg, &out, "Sales", ""), "it takes no lock")
+	require.NoError(t, ListFiles(t.Context(), cfg, &out, "Sales", ""), "it takes no lock")
 	require.NoError(t, held.Release())
 	r := repo.New(cfg.RepoPath)
 	assert.Equal(t, r.DataPath("fb01", backups[0])+"\n"+r.DataPath("fb01", backups[1])+"\n", out.String())
@@ -114,7 +114,7 @@ func TestRestoreWithoutBackup(t *testing.T) {
 	cfg := testConfig(t)
 	logger := slog.New(slog.DiscardHandler)
 	require.ErrorContains(t, Restore(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{}), "Sales", "", ""), "stanza-create")
-	require.NoError(t, repo.New(cfg.RepoPath).CreateStanza("fb01"))
+	require.NoError(t, repo.New(cfg.RepoPath).CreateStanza(t.Context(), "fb01"))
 	require.ErrorContains(t, Restore(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{}), "Sales", "", ""), "no backup of Sales")
-	assert.ErrorContains(t, ListFiles(cfg, &bytes.Buffer{}, "Sales", ""), "no backup of Sales")
+	assert.ErrorContains(t, ListFiles(t.Context(), cfg, &bytes.Buffer{}, "Sales", ""), "no backup of Sales")
 }

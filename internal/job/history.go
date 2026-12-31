@@ -27,8 +27,8 @@ type HistoryEntry struct {
 // databases of the stanza if database is empty, by database and start time. It
 // takes no lock and doesn't use the server. It logs a warning for each damaged
 // one.
-func List(logger *slog.Logger, cfg *config.Config, database string) ([]repo.Backup, error) {
-	backups, err := readBackups(cfg, database)
+func List(ctx context.Context, logger *slog.Logger, cfg *config.Config, database string) ([]repo.Backup, error) {
+	backups, err := readBackups(ctx, cfg, database)
 	return backups, warnDamaged(logger, err)
 }
 
@@ -47,15 +47,15 @@ func warnDamaged(logger *slog.Logger, err error) error {
 
 // readBackups is List, but if some backups are damaged it returns the others
 // with a repo.DamagedError.
-func readBackups(cfg *config.Config, database string) ([]repo.Backup, error) {
+func readBackups(ctx context.Context, cfg *config.Config, database string) ([]repo.Backup, error) {
 	repository := repo.New(cfg.RepoPath)
-	if err := requireStanza(cfg, repository); err != nil {
+	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return nil, err
 	}
 	if database != "" {
-		return repository.Backups(cfg.Stanza, database)
+		return repository.Backups(ctx, cfg.Stanza, database)
 	}
-	backups, err := repository.AllBackups(cfg.Stanza)
+	backups, err := repository.AllBackups(ctx, cfg.Stanza)
 	if err != nil && repo.DamagedIn(err) == nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func readBackups(cfg *config.Config, database string) ([]repo.Backup, error) {
 // History returns the runs of nbackup that Firebird recorded in a database, an
 // alias or a path on the server, whoever made them. It takes no lock.
 func History(ctx context.Context, logger *slog.Logger, cfg *config.Config, server HistoryServer, database string) ([]HistoryEntry, error) {
-	backups, err := List(logger, cfg, database)
+	backups, err := List(ctx, logger, cfg, database)
 	if err != nil {
 		return nil, err
 	}

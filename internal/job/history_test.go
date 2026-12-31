@@ -24,10 +24,10 @@ func (s historyServer) History(context.Context, string) ([]firebird.HistoryEntry
 
 func TestListAndHistory(t *testing.T) {
 	cfg := testConfig(t)
-	_, err := List(slog.New(slog.DiscardHandler), cfg, "")
+	_, err := List(t.Context(), slog.New(slog.DiscardHandler), cfg, "")
 	require.ErrorContains(t, err, "stanza-create")
-	require.NoError(t, repo.New(cfg.RepoPath).CreateStanza("fb01"))
-	backups, err := List(slog.New(slog.DiscardHandler), cfg, "")
+	require.NoError(t, repo.New(cfg.RepoPath).CreateStanza(t.Context(), "fb01"))
+	backups, err := List(t.Context(), slog.New(slog.DiscardHandler), cfg, "")
 	require.NoError(t, err)
 	assert.Empty(t, backups)
 
@@ -37,11 +37,11 @@ func TestListAndHistory(t *testing.T) {
 	for _, database := range []string{"Sales", "/data/a.fdb"} {
 		require.NoError(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), database, repo.Full))
 	}
-	backups, err = List(slog.New(slog.DiscardHandler), cfg, "")
+	backups, err = List(t.Context(), slog.New(slog.DiscardHandler), cfg, "")
 	require.NoError(t, err)
 	require.Len(t, backups, 2)
 	assert.Equal(t, "/data/a.fdb", backups[0].Database)
-	backups, err = List(slog.New(slog.DiscardHandler), cfg, "Sales")
+	backups, err = List(t.Context(), slog.New(slog.DiscardHandler), cfg, "Sales")
 	require.NoError(t, err)
 	require.Len(t, backups, 1)
 

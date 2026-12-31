@@ -75,7 +75,7 @@ func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, 
 	repository := repo.New(cfg.RepoPath)
 	if cfg.LockPath == "" {
 		// The lock would create it too, but without a sync.
-		if err := repository.CreateLockFolder(); err != nil {
+		if err := repository.CreateLockFolder(ctx); err != nil {
 			return err
 		}
 	}
@@ -93,7 +93,7 @@ func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, 
 	if err := fb.Check(ctx); err != nil {
 		return err
 	}
-	if err := repository.CreateStanza(cfg.Stanza); err != nil {
+	if err := repository.CreateStanza(ctx, cfg.Stanza); err != nil {
 		return err
 	}
 	logger.Info("stanza created", "stanza", cfg.Stanza, "server", version, "repo-path", cfg.RepoPath)
