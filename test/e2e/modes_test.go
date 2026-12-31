@@ -256,3 +256,57 @@ func TestArchiveInterrupted(t *testing.T) {
 		assert.Equal(t, 0, fbvaultEnv(t, env, "backup", "--db", database).code)
 	})
 }
+
+// Someone else unlocks the database while FBVault copies its file, which then
+// changes: the copy is not good.
+func TestArchiveUnlocked(t *testing.T) {
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		const stanza, database = "archive03", "Unlocked"
+		createSharedDatabase(t, fb, database)
+		fill(t, fb, database)
+		_, remoteEnv := remote(t, servedWithData(fb, stanza))
+		repo := t.TempDir()
+		local := withData(fb, settings(fb, stanza, repo))
+		require.Equal(t, 0, fbvaultEnv(t, local, "stanza-create").code)
+
+		for name, env := range map[string][]string{"local": local, "agent": remoteEnv(stanza, repo)} {
+			env = append(env, "FBVAULT_MODE=archive", "FBVAULT_COMPRESS_TYPE=gz")
+			for _, relock := range []bool{false, true} {
+				t.Logf("%s, locked again: %t", name, relock)
+				cmd := command(t, env, "backup", "--db", database)
+				stderr := &log{}
+				cmd.Stderr = stderr
+				require.NoError(t, cmd.Start())
+				copying := filepath.Join(repo, "backup", stanza, database, ".new", "database.fdb.gz")
+				assert.Eventually(t, func() bool {
+					info, err := os.Stat(copying)
+					return err == nil && info.Size() > 0
+				}, 20*time.Second, time.Millisecond)
+				statements := "alter database end backup; commit;"
+				if relock {
+					statements += " alter database begin backup; commit;"
+				}
+				_, err := fb.SQL(t.Context(), database, statements)
+				require.NoError(t, err)
+				_, err = os.Stat(copying)
+				require.NoError(t, err, "the copy ended before the unlock")
+				_ = cmd.Wait()
+
+				assert.Equal(t, 1, cmd.ProcessState.ExitCode(), stderr)
+				assert.Contains(t, stderr.String(), "not by FBVault")
+				assert.NotContains(t, stderr.String(), "may still be locked")
+				assert.Empty(t, list(t, local))
+				// The agent ends its lock when the command ends.
+				time.Sleep(time.Second)
+				assertLocked(t, fb, database, relock)
+				if relock {
+					_, err = fb.SQL(t.Context(), database, "alter database end backup; commit;")
+					require.NoError(t, err)
+				}
+			}
+		}
+		r := fbvaultEnv(t, local, "--mode", "archive", "backup", "--db", database)
+		require.Equal(t, 0, r.code, r.stderr)
+		assert.NotContains(t, r.stderr, "level=WARN", "nothing is left to unlock")
+	})
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
@@ -53,8 +54,14 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	if err != nil {
 		return b, fmt.Errorf("the database %s may be locked: the next backup unlocks it, or run ALTER DATABASE END BACKUP: %w", b.Database, err)
 	}
+	guid := "" // of the lock, when it is known
 	defer func() {
 		// Also if the job is cancelled.
+		if guid != "" && errors.Is(checkLock(context.WithoutCancel(ctx), fb, database, guid), errLostLock) {
+			// If it is locked again, that lock is of someone else.
+			err = errors.Join(err, repository.UnmarkLocked(cfg.Stanza, b.Database))
+			return
+		}
 		unlockErr := fb.UnlockDatabase(context.WithoutCancel(ctx), b.Database)
 		if unlockErr == nil {
 			unlockErr = repository.UnmarkLocked(cfg.Stanza, b.Database)
@@ -84,14 +91,39 @@ func archive(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	if err := t.step("copying the database to the repository"); err != nil {
 		return b, err
 	}
-	b.GUID = header.GUID
+	guid = header.GUID
+	b.GUID = guid
 	b.ID = repo.NewID(b.Mode, b.Type, b.Start, "")
-	added, err := repository.Add(ctx, cfg.Stanza, b, cfg.CompressType, file)
+	added, err := repository.AddIf(ctx, cfg.Stanza, b, cfg.CompressType, file, func() error {
+		return checkLock(ctx, fb, database, guid)
+	})
 	if err != nil {
 		return b, err
 	}
 	stored = true
 	return added, nil
+}
+
+// checkLimit is how long checkLock may take: it reads only the header of a file,
+// but maybe over a network.
+const checkLimit = 10 * time.Second
+
+var errLostLock = errors.New("it was unlocked during the copy, not by FBVault, so the copy may be corrupt and is not stored: make another backup")
+
+// checkLock returns errLostLock if a database doesn't have the lock with a GUID
+// any more, so that its file may have changed since. After another error, it
+// can't tell.
+func checkLock(ctx context.Context, fb Unlocker, database firebird.Database, guid string) error {
+	ctx, cancel := context.WithTimeout(ctx, checkLimit)
+	defer cancel()
+	header, err := readHeader(ctx, fb, database)
+	if err != nil {
+		return fmt.Errorf("can't tell whether the database %s was locked during the whole copy, which is not stored: %w", database.Name, err)
+	}
+	if !header.Locked || header.GUID != guid {
+		return fmt.Errorf("the database %s: %w", database.Name, errLostLock)
+	}
+	return nil
 }
 
 // unlockLeft unlocks a database that an archive backup left locked because it
@@ -122,15 +154,18 @@ func unlockLeft(ctx context.Context, logger *slog.Logger, cfg *config.Config, re
 }
 
 // hasGUID tells whether the file of a database has the GUID of a lock.
-func hasGUID(ctx context.Context, fb Unlocker, database firebird.Database, guid string) (_ bool, err error) {
+func hasGUID(ctx context.Context, fb Unlocker, database firebird.Database, guid string) (bool, error) {
+	header, err := readHeader(ctx, fb, database)
+	return err == nil && header.GUID == guid, err
+}
+
+// readHeader reads the header of the file of a database. It opens the file
+// again: on a network share, one that is open may show old data.
+func readHeader(ctx context.Context, fb Unlocker, database firebird.Database) (_ firebird.BackupHeader, err error) {
 	file, err := fb.OpenDatabase(ctx, database)
 	if err != nil {
-		return false, err
+		return firebird.BackupHeader{}, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	header, err := file.Header()
-	if err != nil {
-		return false, err
-	}
-	return header.GUID == guid, nil
+	return file.Header()
 }

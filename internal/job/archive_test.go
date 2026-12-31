@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -191,6 +192,71 @@ func TestArchiveHeaderError(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, marked)
 	assert.Empty(t, stored(t, cfg))
+}
+
+// disturbed is a Source that calls do when the file of a database has been
+// copied.
+type disturbed struct {
+	Source
+	do func()
+}
+
+func (d disturbed) OpenDatabase(ctx context.Context, database firebird.Database) (firebird.File, error) {
+	file, err := d.Source.OpenDatabase(ctx, database)
+	return disturbedFile{file, d.do}, err
+}
+
+type disturbedFile struct {
+	firebird.File
+	do func()
+}
+
+func (d disturbedFile) Read(p []byte) (int, error) {
+	n, err := d.File.Read(p)
+	if errors.Is(err, io.EOF) {
+		d.do()
+	}
+	return n, err
+}
+
+func TestArchiveLostLock(t *testing.T) {
+	tests := []struct {
+		name    string
+		disturb func(t *testing.T, s *archiveServer, cancel func())
+		locked  bool // at the end, by someone else
+		want    string
+	}{
+		{"unlocked", func(t *testing.T, s *archiveServer, _ func()) {
+			page := checkPage(guid1)
+			page[43] = 0 // the state of the backup
+			require.NoError(t, os.WriteFile(s.path, page, 0o600))
+			s.locked = false
+			s.unlockErr = errors.New("not locked")
+		}, false, "not by FBVault"},
+		{"locked again", func(t *testing.T, s *archiveServer, _ func()) { s.write(t, guid2) }, true, "not by FBVault"},
+		{"locked again and cancelled", func(t *testing.T, s *archiveServer, cancel func()) {
+			s.write(t, guid2)
+			cancel()
+		}, true, "canceled"},
+		{"unreadable", func(t *testing.T, s *archiveServer, _ func()) { require.NoError(t, os.Remove(s.path)) }, false, "can't tell"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := archiveConfig(t)
+			server := newArchiveServer(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			source := disturbed{onThisHost(cfg, server), func() { tt.disturb(t, server, cancel) }}
+			err := Backup(ctx, slog.New(slog.DiscardHandler), cfg, source, "Sales", repo.Full)
+			require.ErrorContains(t, err, tt.want)
+			assert.NotContains(t, err.Error(), "may still be locked")
+			assert.Empty(t, stored(t, cfg))
+			assert.Equal(t, tt.locked, server.locked)
+			_, marked, err := repo.New(cfg.RepoPath).Locked(cfg.Stanza, "Sales")
+			require.NoError(t, err)
+			assert.False(t, marked)
+		})
+	}
 }
 
 func TestLogical(t *testing.T) {
