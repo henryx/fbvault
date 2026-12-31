@@ -128,7 +128,8 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
   another's followed by `-`. A test that waits for long is a subtest of its own, so that the others don't wait for it
 - Mock via interfaces: define the interface in the package that uses it; mock it in tests
 - CI (`.github/workflows/ci.yml`) runs on each push to `main`, each pull request and each tag `v*` (see Releasing). Its jobs only call `make` targets:
-  `lint`, `vulncheck`, `test`, `integration`, `e2e-cli`, `e2e-services`, `image`, `package-rpm` and `package-deb`. Pin actions to a commit, with the version in a comment
+  `lint`, `vulncheck`, `test`, `integration`, `e2e-cli`, `e2e-services`, `image`, `package-rpm` and `package-deb`. Those with e2e tests
+  run them with `E2E_FLAGS=-v`, so their log shows each test and its time. Pin actions to a commit, with the version in a comment
 - Dependabot (`.github/dependabot.yml`) opens pull requests each week to update the Go modules, the actions and the images of the
   `Dockerfile`; they need no issue. `vulncheck` can fail without a change here, when a vulnerability is published: update the
   module it names. The version of `govulncheck` is in the `Makefile`, and Dependabot doesn't update it
