@@ -123,6 +123,9 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
   package tests, which skip without the folder), never `FBVAULT_*`, so the binary under test doesn't pick them up.
   Without a container engine the tests that need one are skipped, or fail when `TEST_REQUIRE_SERVICES` is set (CI jobs
   `integration`, `e2e-services` and `image`, which use the Docker of the runner); `TEST_NO_SERVICES` skips them always (`make test-e2e-cli`)
+- The e2e tests run in parallel, also those of different functions (`eachFirebird` calls `t.Parallel()`; the others call it
+  themselves), on servers that they share: give each test stanzas and databases of its own, whose names are not the start of
+  another's followed by `-`. A test that waits for long is a subtest of its own, so that the others don't wait for it
 - Mock via interfaces: define the interface in the package that uses it; mock it in tests
 - CI (`.github/workflows/ci.yml`) runs on each push to `main`, each pull request and each tag `v*` (see Releasing). Its jobs only call `make` targets:
   `lint`, `vulncheck`, `test`, `integration`, `e2e-cli`, `e2e-services`, `image`, `package-rpm` and `package-deb`. Pin actions to a commit, with the version in a comment
