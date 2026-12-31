@@ -73,6 +73,12 @@ type Unlocker interface {
 // its folders in the repository. If they exist it keeps the backups they have.
 func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Checker) (err error) {
 	repository := repo.New(cfg.RepoPath)
+	if cfg.LockPath == "" {
+		// The lock would create it too, but without a sync.
+		if err := repository.CreateLockFolder(); err != nil {
+			return err
+		}
+	}
 	held, err := lockStanza(logger, cfg, repository, "stanza-create")
 	if err != nil {
 		return err
