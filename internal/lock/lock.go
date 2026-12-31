@@ -22,6 +22,8 @@ type Owner struct {
 	Command string `json:"command"`
 	Host    string `json:"host"`
 	PID     int    `json:"pid"`
+	// Job is the name of the record of the job, in the lock of a running one.
+	Job string `json:"job,omitempty"`
 }
 
 // Lock is a lock that is held. The system releases it when the process ends,
@@ -55,11 +57,16 @@ func Acquire(path string) (*Lock, error) {
 	return &Lock{file: file}, nil
 }
 
-// SetOwner records who has the lock, for OwnerOf.
+// SetOwner records who has the lock, for OwnerOf, also on other hosts that share
+// the file.
 func (l *Lock) SetOwner(owner Owner) error {
 	data, err := json.Marshal(owner)
 	if err == nil {
 		_, err = l.file.WriteAt(data, 0)
+	}
+	if err == nil {
+		// On a network share, the others don't see it before.
+		err = l.file.Sync()
 	}
 	if err != nil {
 		return fmt.Errorf("record the owner of the lock: %w", err)

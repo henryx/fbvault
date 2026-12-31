@@ -20,6 +20,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
   repository, on the filesystems where it could.
 - An archive backup fails, and stores nothing, if someone else unlocks the database during the copy. The copy could be corrupt, but
   was stored, and `verify` found nothing wrong. If they also locked the database again, `backup` succeeded and ended their lock.
+- If a backup or a restore ran while the clock was ahead, `status` no longer shows the later ones as interrupted while they run, and
+  `cancel` can cancel them.
 
 ## [0.4.1] - 2026-12-30
 

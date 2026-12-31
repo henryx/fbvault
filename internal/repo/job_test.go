@@ -81,3 +81,81 @@ func TestJobsKept(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, entries, keptJobs+1, "the jobs and the lock")
 }
+
+// inFuture renames the record of a job as if the clock had been ahead.
+func inFuture(t *testing.T, j *RunningJob, i int) {
+	t.Helper()
+	name := time.Now().AddDate(1, 0, i).UTC().Format(jobTimeFormat)
+	require.NoError(t, os.Rename(filepath.Join(j.folder, j.name+jobExtension), filepath.Join(j.folder, name+jobExtension)))
+}
+
+func TestJobsAfterFutureOnes(t *testing.T) {
+	r := New(t.TempDir())
+	for i := range keptJobs {
+		j, err := r.StartJob(t.Context(), "fb01", "backup", "Future")
+		require.NoError(t, err)
+		if i == 0 {
+			require.NoError(t, j.lock.Release()) // it was killed
+		} else {
+			require.NoError(t, j.Finish(Completed, ""))
+		}
+		inFuture(t, j, i)
+	}
+	for range 2 {
+		j, err := r.StartJob(t.Context(), "fb01", "backup", "Now")
+		require.NoError(t, err)
+		jobs, err := r.Jobs("fb01")
+		require.NoError(t, err)
+		require.Len(t, jobs, keptJobs)
+		assert.Equal(t, "Now", jobs[keptJobs-1].Database, "its record is kept")
+		for i, job := range jobs {
+			assert.Equal(t, i == keptJobs-1, job.State == Running, i)
+		}
+		require.NoError(t, j.Finish(Completed, ""))
+	}
+}
+
+// A version that doesn't record which job is running has the lock.
+func TestJobsOfOldVersion(t *testing.T) {
+	r := New(t.TempDir())
+	j, err := r.StartJob(t.Context(), "fb01", "backup", "Sales")
+	require.NoError(t, err)
+	require.NoError(t, os.Truncate(filepath.Join(j.folder, runningLock), 0))
+	jobs, err := r.Jobs("fb01")
+	require.NoError(t, err)
+	assert.Equal(t, Running, jobs[0].State)
+	require.NoError(t, j.Finish(Completed, ""))
+}
+
+// None of these jobs is interrupted, whenever Jobs looks.
+func TestJobsWhileTheyChange(t *testing.T) {
+	r := New(t.TempDir())
+	done := make(chan error, 1)
+	// It ends after its jobs; the loop below waits for it.
+	go func() {
+		for range 60 {
+			j, err := r.StartJob(t.Context(), "fb01", "backup", "Sales")
+			if err == nil {
+				err = j.Finish(Completed, "")
+			}
+			if err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for {
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+			return
+		default:
+		}
+		jobs, err := r.Jobs("fb01")
+		require.NoError(t, err)
+		for _, j := range jobs {
+			assert.NotEqual(t, Interrupted, j.State)
+		}
+	}
+}

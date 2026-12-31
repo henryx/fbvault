@@ -88,10 +88,14 @@ func (r *Repo) StartJob(ctx context.Context, stanza, command, database string) (
 			err = errors.Join(err, j.lock.Release())
 		}
 	}()
+	// Before the record: who finds that then knows that it is running.
+	if err := j.lock.SetOwner(lock.Owner{Command: command, Host: host, PID: j.job.PID, Job: name}); err != nil {
+		return nil, fmt.Errorf("record the job: %w", err)
+	}
 	if err := j.write(); err != nil {
 		return nil, err
 	}
-	if err := pruneJobs(j.folder); err != nil {
+	if err := pruneJobs(j.folder, name); err != nil {
 		return nil, err
 	}
 	return j, nil
@@ -196,12 +200,15 @@ func jobNames(folder string) ([]string, error) {
 	return names, nil
 }
 
-func pruneJobs(folder string) error {
+// pruneJobs deletes the oldest records, but not that of the job called running:
+// if the clock was ahead once, it may not be the newest.
+func pruneJobs(folder, running string) error {
 	names, err := jobNames(folder)
 	if err != nil {
 		return err
 	}
-	for i := range len(names) - keptJobs {
+	names = slices.DeleteFunc(names, func(name string) bool { return name == running })
+	for i := range len(names) - (keptJobs - 1) {
 		if err := os.Remove(filepath.Join(folder, names[i]+jobExtension)); err != nil {
 			return fmt.Errorf("forget an old job: %w", err)
 		}
@@ -214,27 +221,50 @@ func pruneJobs(folder string) error {
 // DamagedError.
 func (r *Repo) Jobs(stanza string) ([]Job, error) {
 	folder := r.jobFolder(stanza)
-	jobs, newest, err := readJobs(folder)
-	if (err != nil && DamagedIn(err) == nil) || !slices.ContainsFunc(jobs, isRunning) {
-		return jobs, err
-	}
-	held, lockErr := lock.Held(filepath.Join(folder, runningLock))
-	if lockErr != nil {
-		return nil, lockErr
-	}
-	if !held {
-		// It may have ended after readJobs: then its record now says how.
-		if jobs, newest, err = readJobs(folder); err != nil && DamagedIn(err) == nil {
+	path := filepath.Join(folder, runningLock)
+	for {
+		before, err := lock.OwnerOf(path)
+		if err != nil {
 			return nil, err
 		}
-	}
-	for i := range jobs {
-		// Only the newest can be running, even if its record is damaged.
-		if isRunning(jobs[i]) && (jobs[i].name != newest || !held) {
-			jobs[i].State = Interrupted
+		jobs, newest, err := readJobs(folder)
+		if (err != nil && DamagedIn(err) == nil) || !slices.ContainsFunc(jobs, isRunning) {
+			return jobs, err
 		}
+		held, lockErr := lock.Held(path)
+		if lockErr != nil {
+			return nil, lockErr
+		}
+		after, lockErr := lock.OwnerOf(path)
+		if lockErr != nil {
+			return nil, lockErr
+		}
+		if after != before {
+			continue // a job started or ended meanwhile, so the records may be old
+		}
+		if !held {
+			// The job may have both started and ended meanwhile: then its record now
+			// says how.
+			again, _, err := readJobs(folder)
+			if err != nil && DamagedIn(err) == nil {
+				return nil, err
+			}
+			if !slices.EqualFunc(jobs, again, func(a, b Job) bool { return a.Same(b) && a.State == b.State }) {
+				continue
+			}
+		}
+		running := after.Job
+		if running == "" {
+			running = newest // FBVault 0.4 doesn't record it
+		}
+		for i := range jobs {
+			// The record of the running one may be damaged, and so not here.
+			if isRunning(jobs[i]) && (jobs[i].name != running || !held) {
+				jobs[i].State = Interrupted
+			}
+		}
+		return jobs, err
 	}
-	return jobs, err
 }
 
 func isRunning(j Job) bool { return j.State == Running }

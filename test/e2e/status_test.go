@@ -133,3 +133,34 @@ func TestStatusOfJobs(t *testing.T) {
 		assert.Len(t, table(fbvaultEnv(t, env, "status").stdout), 4)
 	})
 }
+
+// A job ran, and was killed, while the clock was ahead: its record stays the
+// newest.
+func TestStatusAndCancelAfterFutureJob(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, "backup", "fb01"), 0o750))
+	args := []string{"-P", t.TempDir(), "-R", repo}
+	run := func(command string, more ...string) result {
+		t.Helper()
+		return fbvault(t, append(append([]string{"-N", "fb01", "-D", "u@h"}, args...), append([]string{command}, more...)...)...)
+	}
+	backup := append(args[:len(args):len(args)], "backup", "--db", "Sales")
+	cmd := startHanging(t, backup)
+	require.NoError(t, cmd.Process.Kill())
+	_ = cmd.Wait()
+	records, err := filepath.Glob(filepath.Join(repo, "job", "fb01", "*.json"))
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	require.NoError(t, os.Rename(records[0], filepath.Join(filepath.Dir(records[0]), "2999"+filepath.Base(records[0])[4:])))
+
+	cmd = startHanging(t, backup)
+	assert.Equal(t, []string{"interrupted", "running"}, states(parseStatus(t, run("status", "-o", "json"))))
+	r := run("cancel")
+	assert.Equal(t, 0, r.code, r.stderr)
+	if r.code == 0 {
+		_ = cmd.Wait()
+	}
+	assert.Equal(t, []string{"interrupted", "cancelled"}, states(parseStatus(t, run("status", "-o", "json"))))
+	assert.Equal(t, 1, run("cancel").code, "it isn't running any more")
+}
