@@ -64,7 +64,10 @@ func Verify(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 		}
 	}
 
-	repository := repo.New(cfg.RepoPath)
+	repository, err := openRepository(cfg)
+	if err != nil {
+		return nil, err
+	}
 	for _, v := range all {
 		if err := v.check(ctx, logger, cfg, repository); err != nil {
 			return nil, err

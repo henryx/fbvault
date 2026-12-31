@@ -48,7 +48,10 @@ func warnDamaged(logger *slog.Logger, err error) error {
 // readBackups is List, but if some backups are damaged it returns the others
 // with a repo.DamagedError.
 func readBackups(ctx context.Context, cfg *config.Config, database string) ([]repo.Backup, error) {
-	repository := repo.New(cfg.RepoPath)
+	repository, err := openRepository(cfg)
+	if err != nil {
+		return nil, err
+	}
 	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return nil, err
 	}

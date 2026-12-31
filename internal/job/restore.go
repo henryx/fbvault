@@ -15,12 +15,15 @@ import (
 // is empty, to target: an alias or a path on the server, or the database itself
 // if it is empty. The server fails if target exists.
 func Restore(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Firebird, database, id, target string) (err error) {
-	repository := repo.New(cfg.RepoPath)
-	held, err := lockStanza(logger, cfg, repository, "restore")
+	repository, err := openRepository(cfg)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, held.Release()) }()
+	ctx, release, err := lockStanza(ctx, logger, cfg, repository, "restore")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 
 	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err
@@ -93,7 +96,10 @@ func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 // ListFiles prints the files that Restore would read, one for each line and in
 // order. It takes no lock and doesn't use the server.
 func ListFiles(ctx context.Context, cfg *config.Config, stdout io.Writer, database, id string) error {
-	repository := repo.New(cfg.RepoPath)
+	repository, err := openRepository(cfg)
+	if err != nil {
+		return err
+	}
 	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err
 	}

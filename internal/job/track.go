@@ -98,7 +98,10 @@ func watchCancel(ctx context.Context, cancel context.CancelFunc, logger *slog.Lo
 // It takes no lock and doesn't use the server. It logs a warning for each
 // damaged record.
 func Status(ctx context.Context, logger *slog.Logger, cfg *config.Config) ([]repo.Job, error) {
-	repository := repo.New(cfg.RepoPath)
+	repository, err := openRepository(cfg)
+	if err != nil {
+		return nil, err
+	}
 	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return nil, err
 	}
@@ -120,7 +123,10 @@ func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error 
 		return fmt.Errorf("no backup or restore of the stanza %s is running", cfg.Stanza)
 	}
 	target := jobs[i]
-	repository := repo.New(cfg.RepoPath)
+	repository, err := openRepository(cfg)
+	if err != nil {
+		return err
+	}
 	if err := repository.RequestCancel(ctx, cfg.Stanza, target); err != nil {
 		return err
 	}
