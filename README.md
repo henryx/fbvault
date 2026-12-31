@@ -2,14 +2,15 @@
 
 ## Project overview
 
-FBVault is a tool that backs up and restores Firebird databases, inspired from [pgBackRest](https://pgbackrest.org/).
+FBVault is a tool that backs up and restores Firebird databases, inspired from [pgBackRest](https://pgbackrest.org/). It works with Firebird 3, 4 and 5.
 
 ## Features
 
 - Backs up and restores a Firebird database: full, differential and incremental backups, restores of a backup chain, and logical backups and file copies
+- Works with a Firebird server on another machine through an [agent](#agents), without a shared folder
 - Reports the status of backups and restores, and lists the backups in the repository and the backup history Firebird keeps
 - Checks that the backups in the repository are not damaged
-- Cancels running jobs, deletes backups, and expires the old ones
+- Cancels running jobs, frees a stanza that a stuck command keeps locked, deletes backups, and expires the old ones
 - Reads settings from a TOML configuration file, environment variables and command-line flags
 
 ## Installation
