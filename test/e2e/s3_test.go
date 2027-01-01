@@ -269,7 +269,7 @@ func TestS3VerifyInterrupted(t *testing.T) {
 		assert.NotContains(t, r.stderr, "can't be restored")
 		all := parseVerified(t, r)
 		require.Equal(t, []string{"unreadable", "unreadable", "ok"}, results(all))
-		assert.Contains(t, all[0].Message, "can't be read from the bucket")
+		assert.Contains(t, all[0].Message, "can't be read from the repository")
 		assert.Contains(t, all[1].Message, id)
 		r = fbvaultEnv(t, env, "verify")
 		assert.Equal(t, 0, r.code, r.stderr)

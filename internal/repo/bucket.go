@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"fbvault/internal/s3"
-	"fbvault/internal/storage"
 )
 
 const (
@@ -21,11 +20,6 @@ const (
 	// a cancellation.
 	cleanLimit = time.Minute
 )
-
-// ErrUnreadable means that the data of a backup could not be read, for a reason
-// that tells nothing of the backup: the connection was lost, or the S3 server
-// refused.
-var ErrUnreadable = errors.New("the data can't be read from the bucket")
 
 // bucket is what a bucketStore needs of an S3 client.
 type bucket interface {
@@ -145,27 +139,12 @@ func (s bucketStore) add(ctx context.Context, folder string, b *Backup, compress
 			err = errors.Join(err, s.delete(cleanCtx, folder, b.ID))
 		}
 	}()
-	name := storage.FileName(b.dataFile(), compressType)
-	reader, writer := io.Pipe()
-	var digest storage.Digest
-	var encodeErr error
-	encoded := make(chan struct{})
-	// It ends when src does, or when the reader is closed below.
-	go func() {
-		defer close(encoded)
-		digest, encodeErr = storage.Encode(ctx, writer, compressType, src)
-		_ = writer.CloseWithError(encodeErr) // it returns no error
-	}()
-	err = s.bucket.Upload(ctx, s.key(path.Join(folder, b.ID, name)), reader)
-	_ = reader.CloseWithError(errUploadEnded) // it returns no error
-	<-encoded
-	if encodeErr != nil && !errors.Is(encodeErr, errUploadEnded) {
-		return encodeErr // the upload failed because of it
-	}
+	b.File, err = encodeTo(ctx, b.dataFile(), compressType, src, func(name string, data io.Reader) error {
+		return s.bucket.Upload(ctx, s.key(path.Join(folder, b.ID, name)), data)
+	})
 	if err != nil {
 		return err
 	}
-	b.File = storage.File{Name: name, CompressType: compressType, Size: digest.Size, StoredSize: digest.StoredSize, SHA256: digest.SHA256}
 	info, err := describe()
 	if err != nil {
 		return err
@@ -175,8 +154,6 @@ func (s bucketStore) add(ctx context.Context, folder string, b *Backup, compress
 	}
 	return s.replace(ctx, path.Join(folder, b.ID, infoFile), info)
 }
-
-var errUploadEnded = errors.New("the upload has ended")
 
 // clean deletes the backups of a database without a description, and the parts
 // of uploads, that a killed command left. The caller has the lock of the stanza.
@@ -224,38 +201,8 @@ func (s bucketStore) delete(ctx context.Context, folder, id string) error {
 	return nil
 }
 
-func (s bucketStore) readData(ctx context.Context, folder string, b Backup, dst io.Writer) (err error) {
+func (s bucketStore) readData(ctx context.Context, folder string, b Backup, dst io.Writer) error {
 	file := path.Join(folder, b.ID, b.Name)
 	body, _, err := s.bucket.Open(ctx, s.key(file))
-	if errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("open a stored file: %w", err)
-	}
-	if err != nil {
-		return fmt.Errorf("open a stored file: %w: %w", ErrUnreadable, err)
-	}
-	defer func() { err = errors.Join(err, body.Close()) }()
-	src := &failureReader{r: body}
-	err = storage.Decode(ctx, src, b.File, dst)
-	if src.err != nil {
-		// Whatever Decode says of the part that arrived.
-		err = fmt.Errorf("%w: %w", ErrUnreadable, src.err)
-	}
-	if err != nil {
-		return fmt.Errorf("read %s: %w", s.location(file), err)
-	}
-	return nil
-}
-
-// failureReader keeps the error of a reader, unless it is io.EOF.
-type failureReader struct {
-	r   io.Reader
-	err error
-}
-
-func (f *failureReader) Read(p []byte) (int, error) {
-	n, err := f.r.Read(p)
-	if err != nil && !errors.Is(err, io.EOF) {
-		f.err = err
-	}
-	return n, err //nolint:wrapcheck // io.EOF must stay so
+	return decodeFrom(ctx, body, err, b.File, s.location(file), dst)
 }
