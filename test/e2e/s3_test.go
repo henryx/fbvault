@@ -3,6 +3,14 @@
 package e2e
 
 import (
+	"crypto/tls"
+	"crypto/x509"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -171,6 +179,59 @@ func TestS3Interrupted(t *testing.T) {
 		require.Equal(t, 0, r.code, r.stderr)
 		require.Equal(t, 0, fbvaultEnv(t, env, "verify").code)
 		assert.Len(t, list(t, env), 1)
+	})
+}
+
+// cutDownloads returns the URL of a proxy of the S3 server, which closes the
+// connection in the middle of the data of each backup.
+func cutDownloads(t *testing.T) string {
+	t.Helper()
+	silo, err := servers.Silo(t.Context())
+	require.NoError(t, err)
+	target, err := url.Parse(silo.Endpoint)
+	require.NoError(t, err)
+	ca, err := os.ReadFile(silo.CAFile)
+	require.NoError(t, err)
+	roots := x509.NewCertPool()
+	require.True(t, roots.AppendCertsFromPEM(ca))
+	proxy := httptest.NewServer(&httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Host = r.In.Host // it is in the signature
+		},
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}},
+		ModifyResponse: func(r *http.Response) error {
+			if strings.Contains(r.Request.URL.Path, "/database.") {
+				r.Body = struct {
+					io.Reader
+					io.Closer
+				}{io.LimitReader(r.Body, r.ContentLength/2), r.Body}
+			}
+			return nil
+		},
+	})
+	t.Cleanup(proxy.Close)
+	return proxy.URL
+}
+
+func TestS3VerifyInterrupted(t *testing.T) {
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		const stanza, database = "s303", "UnreadInBucket"
+		createSharedDatabase(t, fb, database)
+		env := append(settings(fb, stanza, ""), s3Settings(t)...)
+		for _, args := range [][]string{{"stanza-create"}, {"backup", "--db", database}} {
+			r := fbvaultEnv(t, env, args...)
+			require.Equal(t, 0, r.code, r.stderr)
+		}
+		id := list(t, env)[0].ID
+
+		r := fbvaultEnv(t, append(env[:len(env):len(env)], "FBVAULT_REPO_S3_ENDPOINT="+cutDownloads(t)), "verify")
+		assert.Equal(t, 1, r.code)
+		assert.Empty(t, r.stdout, "it says nothing of the backup")
+		assert.Contains(t, r.stderr, id)
+		assert.Contains(t, r.stderr, "can't be read from the bucket")
+		r = fbvaultEnv(t, env, "verify")
+		assert.Equal(t, 0, r.code, r.stderr)
 	})
 }
 

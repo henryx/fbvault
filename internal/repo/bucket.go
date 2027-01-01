@@ -25,6 +25,11 @@ const (
 	readers = 8
 )
 
+// ErrUnreadable means that the data of a backup could not be read, for a reason
+// that tells nothing of the backup: the connection was lost, or the S3 server
+// refused.
+var ErrUnreadable = errors.New("the data can't be read from the bucket")
+
 // bucket is what a bucketStore needs of an S3 client.
 type bucket interface {
 	Put(ctx context.Context, key string, data []byte, condition s3.Condition) (etag string, err error)
@@ -238,12 +243,35 @@ func (s bucketStore) delete(ctx context.Context, folder, id string) error {
 func (s bucketStore) readData(ctx context.Context, folder string, b Backup, dst io.Writer) (err error) {
 	file := path.Join(folder, b.ID, b.Name)
 	body, _, err := s.bucket.Open(ctx, s.key(file))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("open a stored file: %w", err)
 	}
+	if err != nil {
+		return fmt.Errorf("open a stored file: %w: %w", ErrUnreadable, err)
+	}
 	defer func() { err = errors.Join(err, body.Close()) }()
-	if err := storage.Decode(ctx, body, b.File, dst); err != nil {
+	src := &failureReader{r: body}
+	err = storage.Decode(ctx, src, b.File, dst)
+	if src.err != nil {
+		// Whatever Decode says of the part that arrived.
+		err = fmt.Errorf("%w: %w", ErrUnreadable, src.err)
+	}
+	if err != nil {
 		return fmt.Errorf("read %s: %w", s.location(file), err)
 	}
 	return nil
+}
+
+// failureReader keeps the error of a reader, unless it is io.EOF.
+type failureReader struct {
+	r   io.Reader
+	err error
+}
+
+func (f *failureReader) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		f.err = err
+	}
+	return n, err //nolint:wrapcheck // io.EOF must stay so
 }
