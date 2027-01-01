@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           fbvault
-Version:        0.5.0
+Version:        0.5.1
 Release:        1%{?dist}
 Summary:        Back up and restore Firebird databases
 
@@ -75,6 +75,9 @@ go test ./...
 %{_sysusersdir}/fbvault.conf
 
 %changelog
+* Sat Jan 02 2027 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.5.1-1
+- Don't start with a lock on S3 that expired while the server answered
+
 * Fri Jan 01 2027 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.5.0-1
 - Keep the repository in a bucket of Amazon S3, or of a compatible server
 - Require encrypted connections to the Firebird server with the setting

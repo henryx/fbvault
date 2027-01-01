@@ -1,3 +1,9 @@
+fbvault (0.5.1-1) unstable; urgency=medium
+
+  * Don't start with a lock on S3 that expired while the server answered.
+
+ -- Enrico Bianchi <enrico.bianchi@gmail.com>  Sat, 02 Jan 2027 00:41:04 +0100
+
 fbvault (0.5.0-1) unstable; urgency=medium
 
   * Keep the repository in a bucket of Amazon S3, or of a compatible server.

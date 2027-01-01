@@ -65,8 +65,8 @@ The source package bundles the Go modules that FBVault is built with, since Debi
 The image of each version is `quay.io/kubebird/fbvault:<version>`; `latest` is the newest version, pre-releases (`0.1.0-rc.1`) aside. `make docker-build IMG=<registry>/fbvault:<tag>` builds your own with `docker` or `podman`. The image holds only the `fbvault` binary, on [distroless](https://github.com/GoogleContainerTools/distroless) `static:nonroot`: no shell, and the user `nonroot`, UID and GID `65532`. Its entry point is `fbvault`, so the command and flags follow the image name:
 
 ```sh
-$ docker run --rm quay.io/kubebird/fbvault:0.5.0 version
-fbvault 0.5.0
+$ docker run --rm quay.io/kubebird/fbvault:0.5.1 version
+fbvault 0.5.1
 ```
 
 Running a command needs the folders it uses mounted, and Firebird reachable from the container:
@@ -77,7 +77,7 @@ $ docker run --rm \
     -v /srv/firebird/spool:/srv/firebird/spool \
     -v /srv/backup:/srv/backup \
     -e FBVAULT_STANZA=fb01 -e FBVAULT_SQL_PASSWORD \
-    quay.io/kubebird/fbvault:0.5.0 backup --db Sales
+    quay.io/kubebird/fbvault:0.5.1 backup --db Sales
 ```
 
 On a host with SELinux, such as Fedora, add the option `z` to each mount (`:ro,z` and `:z`), so that the container may use the folder.
