@@ -17,9 +17,9 @@ import (
 
 const (
 	lockPoll = 50 * time.Millisecond
-	// bucketPoll is how often to look at something in a bucket: each time is a
+	// serverPoll is how often to look at something on a server: each time is a
 	// request or more.
-	bucketPoll = time.Second
+	serverPoll = time.Second
 	// killLimit is how long a killed process may take to end. It is longer only
 	// if the system can't end it, for example while it waits for a network share.
 	killLimit = 10 * time.Second
@@ -27,7 +27,7 @@ const (
 
 // Unlock frees a stanza. If a command has its lock, it fails; with force it ends
 // that command, which must run on this host, and kills it if it still runs after
-// timeout. If the lock is in a bucket, it asks the command to stop instead, on
+// timeout. If the lock is on a server, it asks the command to stop instead, on
 // any host, and takes the lock after timeout. Then it unlocks the databases that killed archive backups left locked.
 func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unlocker, force bool, timeout time.Duration) (err error) {
 	repository, err := openRepository(cfg)
@@ -42,7 +42,7 @@ func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unl
 		if !force {
 			return fmt.Errorf("%w: to end it, use --force", err)
 		}
-		if inBucket(cfg) {
+		if lockOnServer(cfg) {
 			held, err = evictOwner(ctx, logger, cfg, repository, timeout)
 		} else {
 			held, err = endOwner(ctx, logger, cfg, repository, timeout)
@@ -79,7 +79,7 @@ func lockForUnlock(ctx context.Context, logger *slog.Logger, cfg *config.Config,
 
 const unlockCommand = "stanza-unlock"
 
-// evictOwner asks the command that has the lock of the stanza in the bucket to
+// evictOwner asks the command that has the lock of the stanza on the server to
 // stop, on any host, and returns the lock when that releases it, or takes it
 // after timeout. The command then finds that it has lost the lock, and stops.
 func evictOwner(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, timeout time.Duration) (repo.Lock, error) {
@@ -102,7 +102,7 @@ func evictOwner(ctx context.Context, logger *slog.Logger, cfg *config.Config, re
 		case <-ctx.Done():
 			return nil, fmt.Errorf("wait for the end of the command: %w", ctx.Err())
 		case <-deadline:
-		case <-time.After(bucketPoll):
+		case <-time.After(serverPoll):
 			continue
 		}
 		break

@@ -143,8 +143,8 @@ func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error 
 	}
 	logger.Info("cancelling", "command", target.Command, "database", target.Database, "host", target.Host, "pid", target.PID)
 	poll := cancelPoll / 5
-	if cfg.S3 != nil {
-		poll = bucketPoll
+	if onServer(cfg) {
+		poll = serverPoll
 	}
 	for {
 		select {

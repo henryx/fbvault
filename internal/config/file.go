@@ -146,6 +146,8 @@ func collectStanza(values map[string]string, stanzas map[string]any, name string
 		"type": repoType, "path": repoPath, "retention-full": retentionFull, "expire-auto": expireAuto,
 		"s3-bucket": s3Bucket, "s3-endpoint": s3Endpoint, "s3-region": s3Region, "s3-uri-style": s3URIStyle,
 		"s3-key": s3Key, "s3-key-secret": s3KeySecret, "s3-ca-file": s3CAFile, "s3-verify-tls": s3VerifyTLS,
+		"sftp-host": sftpHost, "sftp-port": sftpPort, "sftp-user": sftpUser, "sftp-private-key-file": sftpKeyFile,
+		"sftp-private-key-passphrase": sftpPassphrase, "sftp-known-hosts-file": sftpKnownHosts,
 	}); err != nil {
 		return err
 	}

@@ -57,35 +57,41 @@ type cli struct {
 // settings are the global flags that choose a stanza and replace its settings.
 // Package config checks their values, as it does for the other sources.
 type settings struct {
-	Stanza            string `short:"N" placeholder:"NAME" help:"The stanza: a name for the Firebird server."`
-	SQLDSN            string `name:"sql-dsn" short:"D" placeholder:"USER@HOST[:PORT]" help:"The Firebird server (default port: 3050)."`
-	SQLPassword       string `name:"sql-password" short:"W" placeholder:"PASSWORD" help:"The password of the Firebird user. Other users of the host can see it: prefer the configuration file."`
-	SQLDSNEncrypt     string `name:"sql-dsn-encrypt" short:"Q" placeholder:"MODE" help:"Whether to encrypt the connections to the Firebird server: enabled, if the server can; or required, which refuses the others (default: ${sql_dsn_encrypt_default})."`
-	SpoolPath         string `short:"P" placeholder:"PATH" help:"The spool folder, as the Firebird server sees it."`
-	SpoolLocalPath    string `short:"L" placeholder:"PATH" help:"The spool folder, as FBVault sees it (default: the one of --spool-path)."`
-	Mode              string `short:"M" placeholder:"MODE" help:"How to make backups: physical, with nbackup; logical, with gbak; or archive, a copy of the database file (default: ${mode_default})."`
-	DataPath          string `short:"A" placeholder:"PATH" help:"For archive backups: the folder of the databases, as the Firebird server sees it (default: the paths are the same for both)."`
-	DataLocalPath     string `short:"B" placeholder:"PATH" help:"For archive backups: the same folder, as FBVault sees it (default: the one of --data-path)."`
-	CompressType      string `short:"Z" placeholder:"TYPE" help:"How to compress backups: zst, gz or none (default: ${compress_type_default})."`
-	LockPath          string `short:"X" placeholder:"PATH" help:"A folder for the stanza lock (default: in the repository)."`
-	RepoType          string `short:"T" placeholder:"TYPE" help:"Where the repository is: local, a folder; or s3, a bucket of Amazon S3 or of a compatible server (default: ${repo_type_default})."`
-	RepoPath          string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default}); with s3, the prefix of the objects in the bucket (default: /)."`
-	RepoS3Bucket      string `name:"repo-s3-bucket" placeholder:"NAME" help:"The bucket, which must exist."`
-	RepoS3Endpoint    string `name:"repo-s3-endpoint" placeholder:"URL" help:"The S3 server, as https://HOST[:PORT] (default: that of Amazon S3 for the region)."`
-	RepoS3Region      string `name:"repo-s3-region" placeholder:"REGION" help:"The region of the bucket."`
-	RepoS3URIStyle    string `name:"repo-s3-uri-style" placeholder:"STYLE" help:"Where the URLs have the bucket: host, or path, which compatible servers usually need (default: ${repo_s3_uri_style_default})."`
-	RepoS3Key         string `name:"repo-s3-key" placeholder:"KEY" help:"The access key."`
-	RepoS3KeySecret   string `name:"repo-s3-key-secret" placeholder:"SECRET" help:"The secret key. Other users of the host can see it: prefer the configuration file."`
-	RepoS3CAFile      string `name:"repo-s3-ca-file" placeholder:"FILE" help:"The CA that signs the certificate of the S3 server (default: those of the system)."`
-	RepoS3VerifyTLS   bool   `name:"repo-s3-verify-tls" help:"Whether to check the certificate of the S3 server; =false is not safe (default: ${repo_s3_verify_tls_default})."`
-	RepoRetentionFull string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps in each mode, with those based on them (default: all)."`
-	RepoExpireAuto    bool   `short:"E" help:"After each backup, expire the old ones of its database."`
-	StanzaKey         string `short:"K" placeholder:"KEY" help:"The key that the stanza has here and in the file of its agent. Other users of the host can see it: prefer the configuration file."`
-	AgentAddress      string `short:"H" placeholder:"ADDRESS" help:"The agent on the machine of the Firebird server (default: none, FBVault uses the server itself)."`
-	AgentPort         string `short:"O" placeholder:"PORT" help:"The port of the agent (default: ${agent_port_default})."`
-	AgentCAFile       string `name:"agent-ca-file" short:"S" placeholder:"FILE" help:"The CA that signs the certificate of the agent."`
-	AgentCertFile     string `short:"I" placeholder:"FILE" help:"The certificate of this machine, for the agent."`
-	AgentKeyFile      string `short:"Y" placeholder:"FILE" help:"The key of that certificate."`
+	Stanza             string `short:"N" placeholder:"NAME" help:"The stanza: a name for the Firebird server."`
+	SQLDSN             string `name:"sql-dsn" short:"D" placeholder:"USER@HOST[:PORT]" help:"The Firebird server (default port: 3050)."`
+	SQLPassword        string `name:"sql-password" short:"W" placeholder:"PASSWORD" help:"The password of the Firebird user. Other users of the host can see it: prefer the configuration file."`
+	SQLDSNEncrypt      string `name:"sql-dsn-encrypt" short:"Q" placeholder:"MODE" help:"Whether to encrypt the connections to the Firebird server: enabled, if the server can; or required, which refuses the others (default: ${sql_dsn_encrypt_default})."`
+	SpoolPath          string `short:"P" placeholder:"PATH" help:"The spool folder, as the Firebird server sees it."`
+	SpoolLocalPath     string `short:"L" placeholder:"PATH" help:"The spool folder, as FBVault sees it (default: the one of --spool-path)."`
+	Mode               string `short:"M" placeholder:"MODE" help:"How to make backups: physical, with nbackup; logical, with gbak; or archive, a copy of the database file (default: ${mode_default})."`
+	DataPath           string `short:"A" placeholder:"PATH" help:"For archive backups: the folder of the databases, as the Firebird server sees it (default: the paths are the same for both)."`
+	DataLocalPath      string `short:"B" placeholder:"PATH" help:"For archive backups: the same folder, as FBVault sees it (default: the one of --data-path)."`
+	CompressType       string `short:"Z" placeholder:"TYPE" help:"How to compress backups: zst, gz or none (default: ${compress_type_default})."`
+	LockPath           string `short:"X" placeholder:"PATH" help:"A folder for the stanza lock (default: in the repository)."`
+	RepoType           string `short:"T" placeholder:"TYPE" help:"Where the repository is: local, a folder; s3, a bucket of Amazon S3 or of a compatible server; or sftp, a folder on an SFTP server (default: ${repo_type_default})."`
+	RepoPath           string `short:"R" placeholder:"PATH" help:"The repository folder (default: ${repo_path_default}; with sftp, none); with s3, the prefix of the objects in the bucket (default: /)."`
+	RepoS3Bucket       string `name:"repo-s3-bucket" placeholder:"NAME" help:"The bucket, which must exist."`
+	RepoS3Endpoint     string `name:"repo-s3-endpoint" placeholder:"URL" help:"The S3 server, as https://HOST[:PORT] (default: that of Amazon S3 for the region)."`
+	RepoS3Region       string `name:"repo-s3-region" placeholder:"REGION" help:"The region of the bucket."`
+	RepoS3URIStyle     string `name:"repo-s3-uri-style" placeholder:"STYLE" help:"Where the URLs have the bucket: host, or path, which compatible servers usually need (default: ${repo_s3_uri_style_default})."`
+	RepoS3Key          string `name:"repo-s3-key" placeholder:"KEY" help:"The access key."`
+	RepoS3KeySecret    string `name:"repo-s3-key-secret" placeholder:"SECRET" help:"The secret key. Other users of the host can see it: prefer the configuration file."`
+	RepoS3CAFile       string `name:"repo-s3-ca-file" placeholder:"FILE" help:"The CA that signs the certificate of the S3 server (default: those of the system)."`
+	RepoS3VerifyTLS    bool   `name:"repo-s3-verify-tls" help:"Whether to check the certificate of the S3 server; =false is not safe (default: ${repo_s3_verify_tls_default})."`
+	RepoSFTPHost       string `name:"repo-sftp-host" placeholder:"HOST" help:"The SFTP server."`
+	RepoSFTPPort       string `name:"repo-sftp-port" placeholder:"PORT" help:"The port of the SFTP server (default: ${repo_sftp_port_default})."`
+	RepoSFTPUser       string `name:"repo-sftp-user" placeholder:"NAME" help:"The user to log in to the SFTP server as."`
+	RepoSFTPKeyFile    string `name:"repo-sftp-private-key-file" placeholder:"FILE" help:"The private key of that user."`
+	RepoSFTPPassphrase string `name:"repo-sftp-private-key-passphrase" placeholder:"SECRET" help:"The passphrase of the private key, if it has one. Other users of the host can see it: prefer the configuration file."`
+	RepoSFTPKnownHosts string `name:"repo-sftp-known-hosts-file" placeholder:"FILE" help:"The accepted keys of the SFTP server, in the format of OpenSSH."`
+	RepoRetentionFull  string `short:"F" placeholder:"N" help:"How many full backups of each database expire keeps in each mode, with those based on them (default: all)."`
+	RepoExpireAuto     bool   `short:"E" help:"After each backup, expire the old ones of its database."`
+	StanzaKey          string `short:"K" placeholder:"KEY" help:"The key that the stanza has here and in the file of its agent. Other users of the host can see it: prefer the configuration file."`
+	AgentAddress       string `short:"H" placeholder:"ADDRESS" help:"The agent on the machine of the Firebird server (default: none, FBVault uses the server itself)."`
+	AgentPort          string `short:"O" placeholder:"PORT" help:"The port of the agent (default: ${agent_port_default})."`
+	AgentCAFile        string `name:"agent-ca-file" short:"S" placeholder:"FILE" help:"The CA that signs the certificate of the agent."`
+	AgentCertFile      string `short:"I" placeholder:"FILE" help:"The certificate of this machine, for the agent."`
+	AgentKeyFile       string `short:"Y" placeholder:"FILE" help:"The key of that certificate."`
 }
 
 type backupCmd struct {

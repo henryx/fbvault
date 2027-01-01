@@ -7,6 +7,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The repository can be on an SFTP server, such as OpenSSH, with `repo-type = "sftp"` and the settings `repo-sftp-*`. All the commands
+  work with it, also through an agent.
+
 ### Fixed
 
 - With a repository on S3, a command that succeeds no longer logs at times the warning `can't tell whether to cancel the job` at its

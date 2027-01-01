@@ -31,7 +31,7 @@ func TestShortFlags(t *testing.T) {
 		if flag.Name == "help" {
 			continue
 		}
-		if strings.HasPrefix(flag.Name, "repo-s3-") {
+		if strings.HasPrefix(flag.Name, "repo-s3-") || strings.HasPrefix(flag.Name, "repo-sftp-") {
 			assert.Zero(t, flag.Short, "--%s: there are no letters left for them", flag.Name)
 			continue
 		}

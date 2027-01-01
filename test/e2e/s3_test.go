@@ -146,7 +146,8 @@ func TestS3Interrupted(t *testing.T) {
 }
 
 // interruptServerRepository stops backups to a repository on a server, whose
-// settings are in variables.
+// settings are in variables. Those of slow replace some, to reach the server
+// through a slow proxy.
 func interruptServerRepository(t *testing.T, fb *services.Firebird, stanza, database string, settingsOfIt, slow []string) {
 	t.Helper()
 	createSharedDatabase(t, fb, database)

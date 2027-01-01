@@ -5,42 +5,78 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"fbvault/internal/config"
 	"fbvault/internal/lock"
 	"fbvault/internal/repo"
 	"fbvault/internal/s3"
+	"fbvault/internal/sftp"
 )
 
 // openRepository returns the repository of the settings. It doesn't connect.
-func openRepository(cfg *config.Config) (*repo.Repo, error) {
-	if cfg.S3 == nil {
+func openRepository(cfg *config.Config) (_ *repo.Repo, err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("open the repository: %w", err)
+		}
+	}()
+	switch {
+	case cfg.S3 != nil:
+		client, err := s3.New(s3.Config{
+			Endpoint: cfg.S3.Endpoint, Region: cfg.S3.Region, Bucket: cfg.S3.Bucket, Style: cfg.S3.URIStyle,
+			Key: string(cfg.S3.Key), Secret: string(cfg.S3.KeySecret), CAFile: cfg.S3.CAFile, VerifyTLS: cfg.S3.VerifyTLS,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return repo.NewS3(client, cfg.RepoPath), nil
+	case cfg.SFTP != nil:
+		server := sftp.Config{
+			Host: cfg.SFTP.Host, Port: cfg.SFTP.Port, User: cfg.SFTP.User, PrivateKeyFile: cfg.SFTP.PrivateKeyFile,
+			Passphrase: string(cfg.SFTP.Passphrase), KnownHostsFile: cfg.SFTP.KnownHostsFile,
+		}
+		files, err := sftp.New(server)
+		if err != nil {
+			return nil, err
+		}
+		locks, err := sftp.New(server)
+		if err != nil {
+			return nil, err
+		}
+		return repo.NewSFTP(files, locks, sftpServer(cfg.SFTP), cfg.RepoPath), nil
+	default:
 		return repo.New(cfg.RepoPath), nil
 	}
-	client, err := s3.New(s3.Config{
-		Endpoint: cfg.S3.Endpoint, Region: cfg.S3.Region, Bucket: cfg.S3.Bucket, Style: cfg.S3.URIStyle,
-		Key: string(cfg.S3.Key), Secret: string(cfg.S3.KeySecret), CAFile: cfg.S3.CAFile, VerifyTLS: cfg.S3.VerifyTLS,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("open the repository: %w", err)
-	}
-	return repo.NewS3(client, cfg.RepoPath), nil
+}
+
+func sftpServer(s *config.SFTP) string {
+	return "sftp://" + s.User + "@" + net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
 }
 
 // repositoryName returns the name of the repository for the user.
 func repositoryName(cfg *config.Config) string {
-	if cfg.S3 == nil {
+	switch {
+	case cfg.S3 != nil:
+		return "s3://" + cfg.S3.Bucket + "/" + strings.Trim(cfg.RepoPath, "/")
+	case cfg.SFTP != nil:
+		return sftpServer(cfg.SFTP) + cfg.RepoPath
+	default:
 		return cfg.RepoPath
 	}
-	return "s3://" + cfg.S3.Bucket + "/" + strings.Trim(cfg.RepoPath, "/")
 }
 
-// inBucket tells whether the lock of the stanza is in the bucket of the
+// onServer tells whether the repository is on a server, rather than in a local
+// folder.
+func onServer(cfg *config.Config) bool { return cfg.S3 != nil || cfg.SFTP != nil }
+
+// lockOnServer tells whether the lock of the stanza is on the server of the
 // repository, rather than a file.
-func inBucket(cfg *config.Config) bool { return cfg.S3 != nil && cfg.LockPath == "" }
+func lockOnServer(cfg *config.Config) bool { return onServer(cfg) && cfg.LockPath == "" }
 
 // lockStanza locks a stanza for a command. If another one has the lock, the
 // error is lock.ErrLocked and says which. The context that it returns is done
@@ -76,7 +112,7 @@ func acquireStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config,
 	var held repo.Lock
 	var file *lock.Lock
 	var err error
-	if inBucket(cfg) {
+	if lockOnServer(cfg) {
 		held, err = repository.AcquireLock(ctx, cfg.Stanza, owner)
 	} else {
 		file, err = lock.Acquire(lockPath(cfg, repository))
@@ -106,7 +142,7 @@ func acquireStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config,
 
 // lockOwner returns the command that has the lock of the stanza.
 func lockOwner(ctx context.Context, cfg *config.Config, repository *repo.Repo) (lock.Owner, error) {
-	if inBucket(cfg) {
+	if lockOnServer(cfg) {
 		return repository.LockOwner(ctx, cfg.Stanza)
 	}
 	return lock.OwnerOf(lockPath(cfg, repository))

@@ -11,7 +11,8 @@ fbvault \- back up and restore Firebird databases
 FBVault makes full, differential and incremental backups of Firebird databases with
 .BR nbackup ,
 through the Services API of the server, and keeps them in a repository:
-a folder that only FBVault uses, or a part of an S3 bucket.
+a folder that only FBVault uses, here or on an SFTP server, or a part of an S3
+bucket.
 It can also make logical backups, with
 .BR gbak ,
 and copies of the database file.
@@ -85,7 +86,7 @@ Its exit status is 1 if one is damaged, or needs one that is.
 It is 1 also if one is
 .BR unreadable :
 it, or one that it needs, could not be read, for example because the connection
-to the S3 server was lost, so it may be good.
+to the server of the repository was lost, so it may be good.
 .TP
 \fB\-d, \-\-db\fR \fINAME\fR
 Only the backups of this database.
@@ -149,7 +150,7 @@ If a command has the lock, it fails and says which one.
 \fB\-f, \-\-force\fR
 End that command.
 It must run on the same host, as the same user unless this one is root.
-If the lock is in an S3 bucket, it asks the command to stop, on any host.
+If the lock is in an S3 bucket or on an SFTP server, it asks the command to stop, on any host.
 .TP
 \fB\-t, \-\-timeout\fR \fIDURATION\fR
 With
@@ -263,9 +264,9 @@ The default is
 A folder for the lock of the stanza.
 By default it is in the repository.
 .TP
-\fB\-T, \-\-repo\-type\fR \fBlocal\fR|\fBs3\fR
-Where the repository is: a local folder, or a bucket of Amazon S3 or of a
-compatible server.
+\fB\-T, \-\-repo\-type\fR \fBlocal\fR|\fBs3\fR|\fBsftp\fR
+Where the repository is: a local folder, a bucket of Amazon S3 or of a
+compatible server, or a folder on an SFTP server.
 The default is
 .BR local .
 .TP
@@ -277,6 +278,9 @@ With
 .BR "\-\-repo\-type s3" ,
 the prefix of the objects in the bucket, by default
 .IR / .
+With
+.BR "\-\-repo\-type sftp" ,
+a folder of the server, which has no default.
 .TP
 \fB\-\-repo\-s3\-bucket\fR \fINAME\fR
 The bucket, which must exist.
@@ -312,6 +316,32 @@ By default, those of the system.
 .TP
 \fB\-\-repo\-s3\-verify\-tls=false\fR
 Don't check the certificate of the server, which is not safe.
+.TP
+\fB\-\-repo\-sftp\-host\fR \fIHOST\fR
+The SFTP server.
+This and the other settings of SFTP are only for
+.BR "\-\-repo\-type sftp" ,
+which requires all but the port and the passphrase.
+.TP
+\fB\-\-repo\-sftp\-port\fR \fIPORT\fR
+The port of the server.
+The default is 22.
+.TP
+\fB\-\-repo\-sftp\-user\fR \fINAME\fR
+The user to log in as.
+.TP
+\fB\-\-repo\-sftp\-private\-key\-file\fR \fIFILE\fR
+The private key of that user.
+.TP
+\fB\-\-repo\-sftp\-private\-key\-passphrase\fR \fISECRET\fR
+The passphrase of the private key, if it has one.
+Give it as
+.BR \-\-sql\-password .
+.TP
+\fB\-\-repo\-sftp\-known\-hosts\-file\fR \fIFILE\fR
+The accepted keys of the server, in the format of
+.BR known_hosts
+of OpenSSH.
 .TP
 \fB\-F, \-\-repo\-retention\-full\fR \fIN\fR
 How many full backups of each database

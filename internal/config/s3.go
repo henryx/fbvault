@@ -2,16 +2,8 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"regexp"
-	"strings"
-)
-
-// The values of the setting repo-type.
-const (
-	RepoLocal = "local" // a folder
-	RepoS3    = "s3"    // a bucket
 )
 
 // S3 holds the settings of a repository in a bucket.
@@ -44,24 +36,6 @@ func buildS3(values map[string]string) *S3 {
 		Key: Secret(values[s3Key]), KeySecret: Secret(values[s3KeySecret]),
 		CAFile: values[s3CAFile], VerifyTLS: values[s3VerifyTLS] == "true",
 	}
-}
-
-// checkRepoType checks that the settings of a repository are those of its type,
-// and sets the default of repo-path, which depends on it. from has where each
-// setting comes from.
-func checkRepoType(values, from map[string]string) error {
-	if values[repoType] == RepoS3 {
-		if _, ok := from[repoPath]; !ok {
-			values[repoPath] = "/"
-		}
-		return nil
-	}
-	for _, s := range settings() {
-		if source, ok := from[s.name]; ok && strings.HasPrefix(s.name, "repo-s3-") {
-			return fmt.Errorf("%s: it needs repo-type s3", source)
-		}
-	}
-	return nil
 }
 
 var (
