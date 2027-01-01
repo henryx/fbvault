@@ -39,8 +39,10 @@ type Verification struct {
 // Verify reads the backups of a database, or those of all the databases of the
 // stanza if database is empty, and checks that they are as they were made. With
 // an ID, it checks only that backup of the database and those it needs. The
-// results are by database and start time. It takes no lock and doesn't use the
-// server; it leaves out the backups that are deleted meanwhile.
+// results are by database and start time. It fails if it can't read a backup for
+// a reason that tells nothing of it, such as a lost connection to the bucket. It
+// takes no lock and doesn't use the server; it leaves out the backups that are
+// deleted meanwhile.
 func Verify(ctx context.Context, logger *slog.Logger, cfg *config.Config, database, id string) ([]Verification, error) {
 	backups, err := readBackups(ctx, cfg, database)
 	damaged := repo.DamagedIn(err)
@@ -116,6 +118,10 @@ func (v *Verification) check(ctx context.Context, logger *slog.Logger, cfg *conf
 		return err
 	}
 	v.gone = !exists
+	if exists && errors.Is(readErr, repo.ErrUnreadable) {
+		// It tells nothing of the backup, which may be good.
+		return fmt.Errorf("verify the backups: %w", readErr)
+	}
 	switch {
 	case v.Result != "":
 	case readErr == nil:

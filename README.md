@@ -611,6 +611,8 @@ $ fbvault --stanza fb01 verify --db Sales --set 20261217-150000F
 | `damaged` | its data or its `backup.json` is damaged or missing |
 | `unusable` | it is not damaged, but one that it needs is damaged or missing, so it can't be restored |
 
+If `verify` can't read a backup for a reason that tells nothing of it, it doesn't call it `damaged`: it stops with an error that names the backup, and prints no results. This happens if it has no permission to read the file or, with a repository [on S3](#repository-on-s3), if the connection is lost or the server refuses the request. Solve the problem, or run it again.
+
 If every result is `ok`, or there are no backups, the exit code is `0`; otherwise it is `1`, so a scheduled job can tell.
 
 It reads only the repository: it doesn't connect to the server, needs no room in the spool folder, and changes nothing. It takes no lock, so backups can run meanwhile; a backup that is deleted before its turn, or while it is read, is left out. With large backups it takes long: it logs each one as it starts to read it, and Ctrl-C stops it.

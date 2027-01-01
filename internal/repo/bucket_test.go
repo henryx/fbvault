@@ -446,3 +446,41 @@ func TestLease(t *testing.T) {
 		require.NoError(t, got[0].Release(t.Context()))
 	})
 }
+
+// unreadableBucket fails to open the objects, or to read their data.
+type unreadableBucket struct {
+	*fakeBucket
+	open, read error
+}
+
+func (u unreadableBucket) Open(ctx context.Context, key string) (io.ReadCloser, s3.Object, error) {
+	if u.open != nil {
+		return nil, s3.Object{}, u.open
+	}
+	_, o, err := u.fakeBucket.Open(ctx, key)
+	return io.NopCloser(io.MultiReader(strings.NewReader("da"), iotest.ErrReader(u.read))), o, err
+}
+
+func TestBucketUnreadable(t *testing.T) {
+	for _, compress := range []string{storage.None, storage.Zstd, storage.Gzip} {
+		r, b := inFakeBucket("")
+		added, err := r.Add(t.Context(), "fb01", Backup{ID: "1F", Database: "Sales"}, compress, strings.NewReader("data"))
+		require.NoError(t, err)
+		read := func(u unreadableBucket) error {
+			u.fakeBucket = b
+			return (&Repo{store: newBucketStore(u, "")}).Read(t.Context(), "fb01", added, io.Discard)
+		}
+		err = read(unreadableBucket{read: io.ErrUnexpectedEOF})
+		require.ErrorIs(t, err, ErrUnreadable)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		refused := &s3.Error{Status: 403, Code: "InvalidObjectState"}
+		err = read(unreadableBucket{open: refused})
+		require.ErrorIs(t, err, ErrUnreadable)
+		require.ErrorIs(t, err, refused)
+		// These tell something of the backup.
+		require.NotErrorIs(t, read(unreadableBucket{open: &s3.Error{Status: 404}}), ErrUnreadable)
+		err = read(unreadableBucket{read: io.EOF})
+		require.ErrorIs(t, err, storage.ErrChecksum)
+		require.NotErrorIs(t, err, ErrUnreadable)
+	}
+}
