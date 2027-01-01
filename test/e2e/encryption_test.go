@@ -15,7 +15,7 @@ import (
 func TestEncryptedConnections(t *testing.T) {
 	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
 		createDatabase(t, fb, "Encrypted")
-		env := append(settings(fb, "encrypted01", t.TempDir()), "FBVAULT_SQL_ENCRYPTION=required")
+		env := append(settings(fb, "encrypted01", t.TempDir()), "FBVAULT_SQL_DSN_ENCRYPT=required")
 		for _, args := range [][]string{{"stanza-create"}, {"backup", "--db", "Encrypted"}, {"info", "Encrypted"}} {
 			r := fbvaultEnv(t, env, args...)
 			assert.Equal(t, 0, r.code, r.stderr)
@@ -45,14 +45,14 @@ func TestUnencryptedConnections(t *testing.T) {
 				r := fbvaultEnv(t, env, args...)
 				assert.Equal(t, 1, r.code, r.stderr)
 				assert.Contains(t, r.stderr, "not encrypted", args[0])
-				assert.Contains(t, r.stderr, "sql-encryption", args[0])
+				assert.Contains(t, r.stderr, "sql-dsn-encrypt", args[0])
 				assert.NotContains(t, r.stderr, fb.Password)
 			}
 			assert.Len(t, backups(t, folder), 1)
 			cleanSpool(t, fb, "plain01")
 		}
-		refused(append(env, "FBVAULT_SQL_ENCRYPTION=required"))
-		_, agentEnv := remote(t, served("plain01", fb.DSN(), fb.Password, fb.SpoolPath, fb.SpoolLocalPath)+"sql-encryption = \"required\"\n")
+		refused(append(env, "FBVAULT_SQL_DSN_ENCRYPT=required"))
+		_, agentEnv := remote(t, served("plain01", fb.DSN(), fb.Password, fb.SpoolPath, fb.SpoolLocalPath)+"sql-dsn-encrypt = \"required\"\n")
 		refused(agentEnv("plain01", repo))
 	})
 }
