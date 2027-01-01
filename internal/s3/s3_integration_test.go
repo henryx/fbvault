@@ -88,6 +88,25 @@ func TestConditionsOfServer(t *testing.T) {
 	require.Error(t, err, "there is none")
 }
 
+// A download that goes on after a lost connection needs these.
+func TestRangesOfServer(t *testing.T) {
+	c, err := New(testConfig(t))
+	require.NoError(t, err)
+	etag, err := c.Put(t.Context(), "range", []byte("0123456789"), Condition{})
+	require.NoError(t, err)
+	body, err := c.openRest(t.Context(), "range", etag, 4)
+	require.NoError(t, err)
+	got, err := io.ReadAll(body)
+	require.NoError(t, err)
+	require.NoError(t, body.Close())
+	assert.Equal(t, "456789", string(got))
+
+	_, err = c.Put(t.Context(), "range", []byte("9876543210"), Condition{})
+	require.NoError(t, err)
+	_, err = c.openRest(t.Context(), "range", etag, 4)
+	require.ErrorIs(t, err, ErrChanged)
+}
+
 func openUploads(t *testing.T, c *Client) int {
 	t.Helper()
 	var page struct{ Upload []struct{ Key string } }

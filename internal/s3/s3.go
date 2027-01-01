@@ -358,15 +358,6 @@ func (c *Client) Put(ctx context.Context, key string, data []byte, condition Con
 	return response.Header.Get("ETag"), c.discard(response)
 }
 
-// Open returns the data of an object, which the caller must close.
-func (c *Client) Open(ctx context.Context, key string) (io.ReadCloser, Object, error) {
-	response, err := c.send(ctx, request{method: http.MethodGet, key: key})
-	if err != nil {
-		return nil, Object{}, err
-	}
-	return response.Body, objectOf(response), nil
-}
-
 // Get reads a small object.
 func (c *Client) Get(ctx context.Context, key string) ([]byte, Object, error) {
 	body, object, err := c.Open(ctx, key)
