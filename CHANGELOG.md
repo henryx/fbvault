@@ -7,6 +7,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- With a repository on S3, a command no longer goes on with a lock that had already expired because the server took most of a minute
+  to answer when it took the lock. Another command could have the same lock.
+
 ## [0.5.0] - 2027-01-01
 
 ### Added

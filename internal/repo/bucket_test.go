@@ -92,6 +92,22 @@ func (f *fakeBucket) Put(ctx context.Context, key string, data []byte, c s3.Cond
 	return etag, nil
 }
 
+// slowBucket is a fakeBucket that answers a Put after each duration in answer.
+type slowBucket struct {
+	*fakeBucket
+	answer chan time.Duration
+}
+
+func (s slowBucket) Put(ctx context.Context, key string, data []byte, c s3.Condition) (string, error) {
+	etag, err := s.fakeBucket.Put(ctx, key, data, c)
+	select {
+	case wait := <-s.answer:
+		time.Sleep(wait)
+	default:
+	}
+	return etag, err
+}
+
 func (f *fakeBucket) Get(ctx context.Context, key string) ([]byte, s3.Object, error) {
 	f.wait()
 	f.mu.Lock()
@@ -449,6 +465,23 @@ func TestLease(t *testing.T) {
 		require.NoError(t, ctx.Err())
 		require.NoError(t, held.Release(t.Context()))
 		assert.Empty(t, b.keys())
+	})
+	run("slow to take", func(t *testing.T) {
+		// The answer comes when the lock has expired, and another command has it.
+		r, b := inFakeBucket("")
+		slow := slowBucket{b, make(chan time.Duration, 1)}
+		slow.answer <- leaseTime + 10*time.Second
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, err := (&Repo{store: newBucketStore(slow, "")}).AcquireLock(t.Context(), "fb01", one)
+			assert.ErrorIs(t, err, lock.ErrLocked)
+		}()
+		time.Sleep(leaseTime + 2*time.Second)
+		held, err := r.AcquireLock(t.Context(), "fb01", two)
+		require.NoError(t, err)
+		<-done
+		require.NoError(t, held.Release(t.Context()))
 	})
 	run("asked to stop", func(t *testing.T) {
 		r, b, held, ctx := setup(t)

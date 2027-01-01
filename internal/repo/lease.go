@@ -85,6 +85,11 @@ func (s bucketStore) take(ctx context.Context, path string, owner lock.Owner, ev
 		started := time.Now()
 		etag, err := l.write(ctx, condition)
 		if err == nil {
+			// If the answer took too long, the lock may have expired: renew it.
+			if time.Since(started) >= leaseSafe {
+				condition = s3.Condition{ETag: etag}
+				continue
+			}
 			l.etag = etag
 			l.start(ctx, started)
 			return l, nil
@@ -99,10 +104,9 @@ func (s bucketStore) take(ctx context.Context, path string, owner lock.Owner, ev
 		case err != nil:
 			return nil, err
 		case current.Token == l.content.Token:
-			// The answer to a request was lost, and send repeated it.
-			l.etag = object.ETag
-			l.start(ctx, started)
-			return l, nil
+			// The answer to a request was lost, and send repeated it. It may have
+			// been written long ago: renew it.
+			condition = s3.Condition{ETag: object.ETag}
 		case object.Age > leaseTime, evict == anyToken, evict != "" && current.Token == evict:
 			condition = s3.Condition{ETag: object.ETag}
 		default:
@@ -140,7 +144,7 @@ func (l *lease) start(ctx context.Context, since time.Time) {
 	// It ends when Release calls l.end, or when the lock is lost.
 	go func() {
 		defer close(l.ended)
-		wait := leaseRenew
+		wait := leaseRenew - time.Since(since)
 		for {
 			select {
 			case <-ctx.Done():
@@ -153,7 +157,7 @@ func (l *lease) start(ctx context.Context, since time.Time) {
 			cancel()
 			switch {
 			case err == nil:
-				since, wait = started, leaseRenew
+				since, wait = started, leaseRenew-time.Since(started)
 			case ctx.Err() != nil:
 				return
 			case errors.Is(err, ErrLostLock) || time.Since(since)+leaseRetry >= leaseSafe:
