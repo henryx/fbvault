@@ -183,8 +183,9 @@ func TestS3Interrupted(t *testing.T) {
 }
 
 // cutDownloads returns the URL of a proxy of the S3 server, which closes the
-// connection in the middle of the data of the backup with an ID.
-func cutDownloads(t *testing.T, id string) string {
+// connection in the middle of the data of the backup with an ID, each time. With
+// resumable, a new request for the rest brings some of it.
+func cutDownloads(t *testing.T, id string, resumable bool) string {
 	t.Helper()
 	silo, err := servers.Silo(t.Context())
 	require.NoError(t, err)
@@ -202,10 +203,14 @@ func cutDownloads(t *testing.T, id string) string {
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}},
 		ModifyResponse: func(r *http.Response) error {
 			if strings.Contains(r.Request.URL.Path, "/"+id+"/database.") {
+				length := (r.ContentLength + 1) / 2
+				if r.Request.Header.Get("Range") != "" && !resumable {
+					length = 0
+				}
 				r.Body = struct {
 					io.Reader
 					io.Closer
-				}{io.LimitReader(r.Body, r.ContentLength/2), r.Body}
+				}{io.LimitReader(r.Body, length), r.Body}
 			}
 			return nil
 		},
@@ -218,6 +223,7 @@ func TestS3VerifyInterrupted(t *testing.T) {
 	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
 		const stanza, database = "s303", "UnreadInBucket"
 		createSharedDatabase(t, fb, database)
+		addRow(t, fb, database)
 		env := append(settings(fb, stanza, ""), s3Settings(t)...)
 		for _, args := range [][]string{
 			{"stanza-create"}, {"backup", "--db", database, "--type", "full"}, {"backup", "--db", database, "--type", "incr"},
@@ -227,9 +233,20 @@ func TestS3VerifyInterrupted(t *testing.T) {
 			require.Equal(t, 0, r.code, r.stderr)
 		}
 		id := list(t, env)[0].ID
-		through := append(env[:len(env):len(env)], "FBVAULT_REPO_S3_ENDPOINT="+cutDownloads(t, id))
+		through := func(resumable bool) []string {
+			return append(env[:len(env):len(env)], "FBVAULT_REPO_S3_ENDPOINT="+cutDownloads(t, id, resumable))
+		}
 
-		r := fbvaultEnv(t, through, "verify", "-o", "json")
+		r := fbvaultEnv(t, through(true), "verify", "-o", "json")
+		assert.Equal(t, 0, r.code, r.stderr)
+		assert.Equal(t, []string{"ok", "ok", "ok"}, results(parseVerified(t, r)))
+		target := fb.DataPath + "/s3-resumed.fdb"
+		r = fbvaultEnv(t, through(true), "restore", "--db", database, "--set", id, "--target", target)
+		if assert.Equal(t, 0, r.code, r.stderr) {
+			assertRows(t, fb, target, 1)
+		}
+
+		r = fbvaultEnv(t, through(false), "verify", "-o", "json")
 		assert.Equal(t, 1, r.code)
 		assert.Contains(t, r.stderr, "2 of 3 backups could not be read")
 		assert.NotContains(t, r.stderr, "can't be restored")

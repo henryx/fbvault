@@ -161,8 +161,9 @@ s3-ca-file = "/etc/fbvault/tls/s3-ca.crt"
 The bucket must exist. For Amazon S3, leave out `s3-endpoint`, `s3-uri-style` and `s3-ca-file`. All the commands work as with a folder, also with an [agent](#agents): the settings of the repository are then only on the machine that runs the commands, and the agent never connects to the bucket.
 
 - **Permissions:** the key needs `s3:ListBucket` and `s3:ListBucketMultipartUploads` on the bucket, and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on its objects.
-- **The server** must support conditional writes and deletes (`If-None-Match`, `If-Match`), with which FBVault [locks](#concurrent-commands) a stanza, and uploads whose parts have different sizes.
+- **The server** must support conditional writes and deletes (`If-None-Match`, `If-Match`), with which FBVault [locks](#concurrent-commands) a stanza, uploads whose parts have different sizes, and downloads of a part of an object (`Range`).
 - **Encryption:** give `s3-endpoint` with `https://`. With `http://` the backups cross the network in clear, and with `s3-verify-tls = false` someone on the network can pretend to be the server: FBVault accepts both, and logs a warning each time. FBVault doesn't encrypt the backups in the bucket: use the encryption of the server.
+- **Lost connections:** FBVault sends a request up to 4 times if it fails for a reason that may pass. If the connection is lost in the middle of a backup, an upload sends the last part again, and a download goes on from where it stopped, as long as some data arrives.
 - **Memory:** a backup is sent in parts of 16 MiB, which grow for a very large one, up to about 3 TB. One part at a time is in memory.
 - **Incomplete backups:** a backup is complete when its `backup.json` is there, which FBVault writes last. What a killed command left before that is not a backup: no command shows it, and the next `backup` of that database deletes it.
 
@@ -612,7 +613,7 @@ $ fbvault --stanza fb01 verify --db Sales --set 20261217-150000F
 | `unusable` | it is not damaged, but one that it needs is damaged or missing, so it can't be restored |
 | `unreadable` | FBVault could not read it, or one that it needs, so it can't tell whether it is good |
 
-A backup is `unreadable` if FBVault has no permission to read its file or, with a repository [on S3](#repository-on-s3), if the connection is lost or the server refuses the request: the message says why. Don't delete it: solve the problem, and verify it again with `--set`. If the repository doesn't answer at all any more, `verify` doesn't try the backups that are left, and shows them as `unreadable` too.
+A backup is `unreadable` if FBVault has no permission to read its file or, with a repository [on S3](#repository-on-s3), if the connection is lost and FBVault can't go on, or the server refuses the request: the message says why. Don't delete it: solve the problem, and verify it again with `--set`. If the repository doesn't answer at all any more, `verify` doesn't try the backups that are left, and shows them as `unreadable` too.
 
 If every result is `ok`, or there are no backups, the exit code is `0`; otherwise it is `1`, so a scheduled job can tell.
 
