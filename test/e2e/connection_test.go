@@ -194,6 +194,7 @@ func TestAgentConnection(t *testing.T) {
 		assert.Equal(t, 1, r.code, command)
 		assert.Contains(t, r.stderr, noRestores, command)
 	}
+	logs(t, a, "refused a restore")
 	assert.NotContains(t, a.log.String(), "/spool/clean")
 
 	// The three have the same error.
@@ -208,13 +209,16 @@ func TestAgentConnection(t *testing.T) {
 		assert.Contains(t, r.stderr, refused, name)
 		assert.NotContains(t, r.stderr, noRestores, name)
 	}
-	assert.Contains(t, a.log.String(), "level=WARN")
-	assert.Contains(t, a.log.String(), "nosuch")
+	for _, line := range []string{"stanza=nosuch known-stanza=false", "stanza=local known-stanza=false", "stanza=sales known-stanza=true"} {
+		logs(t, a, line)
+	}
 	assert.NotContains(t, a.log.String(), password)
 	assert.NotContains(t, a.log.String(), base64.StdEncoding.EncodeToString([]byte(stanzaKey)))
 }
 
-// logs waits until the agent logs something.
+// logs waits until the agent logs something: when a client has its answer, the
+// log may still be on its way to the test. Call it also before a check that
+// something is not in the log.
 func logs(t *testing.T, a *agent, want string) {
 	t.Helper()
 	assert.Eventually(t, func() bool { return strings.Contains(a.log.String(), want) }, 5*time.Second, 10*time.Millisecond, want)
