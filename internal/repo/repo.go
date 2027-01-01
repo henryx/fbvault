@@ -1,5 +1,5 @@
-// Package repo keeps the backups in the repository, a folder or a part of an S3
-// bucket, with this layout:
+// Package repo keeps the backups in the repository, a folder, here or on an SFTP
+// server, or a part of an S3 bucket, with this layout:
 //
 //	backup/<stanza>/<database>/<ID>/  a backup: backup.json describes it, and
 //	                                  database.nbk (.zst, .gz) is its data
@@ -15,6 +15,7 @@ import (
 
 	"fbvault/internal/lock"
 	"fbvault/internal/s3"
+	"fbvault/internal/sftp"
 )
 
 const lockFolder = "lock"
@@ -33,6 +34,13 @@ func New(path string) *Repo {
 // keys start with prefix.
 func NewS3(client *s3.Client, prefix string) *Repo {
 	return &Repo{store: newBucketStore(client, prefix)}
+}
+
+// NewSFTP returns the repository in the folder path of the SFTP server at name,
+// as sftp://user@host:port. files and locks are two clients of it, because the
+// locks need a connection of their own.
+func NewSFTP(files, locks *sftp.Client, name, path string) *Repo {
+	return &Repo{store: serverStore{files: files, locks: locks, root: path, name: name}}
 }
 
 // leaseStore is a store on a server, whose locks are leases.
@@ -64,7 +72,7 @@ func (r *Repo) CreateStanza(ctx context.Context, stanza string) error {
 
 func lockFile(stanza string) string { return path.Join(lockFolder, stanza+".lock") }
 
-// AcquireLock takes the lock of a stanza in the bucket of the repository. If
+// AcquireLock takes the lock of a stanza on the server of the repository. If
 // another command has it, the error is lock.ErrLocked, and LockOwner tells which.
 func (r *Repo) AcquireLock(ctx context.Context, stanza string, owner lock.Owner) (Lock, error) {
 	return r.store.acquire(ctx, lockFile(stanza), owner)
@@ -80,7 +88,7 @@ func (r *Repo) LockOwner(ctx context.Context, stanza string) (lock.Owner, error)
 	return owner, err
 }
 
-// AskToStop asks the command that has the lock of a stanza in the bucket to
+// AskToStop asks the command that has the lock of a stanza on the server to
 // stop, and returns the token of its lock for EvictLock, empty if there is none.
 func (r *Repo) AskToStop(ctx context.Context, stanza string) (token string, err error) {
 	return askLeaseToStop(ctx, r.store.(leaseStore).register(lockFile(stanza)))

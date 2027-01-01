@@ -22,7 +22,7 @@ flowchart TD
         local["internal/local/<br>the Firebird side on this host: server, spool folder, database files"]
         agent["internal/agent/<br>connection between the repository and an agent, both sides"]
         firebird["internal/firebird/<br>Services API and SQL of the server"]
-        repo["internal/repo/<br>layout of the repository, in a folder or on S3"]
+        repo["internal/repo/<br>layout of the repository, in a folder, on S3 or on SFTP"]
         s3["internal/s3/<br>client of S3, with only the standard library"]
         sftp["internal/sftp/<br>client of SFTP"]
         storage["internal/storage/<br>compressed files with checksums"]
@@ -49,6 +49,7 @@ flowchart TD
     job --> firebird
     job --> storage
     job --> s3
+    job --> sftp
     config --> s3
     job -.-> local
     local --> config
@@ -58,7 +59,7 @@ flowchart TD
     local --> firebird
     repo --> storage
     repo --> s3
-    repo -.-> sftp
+    repo --> sftp
     repo --> lock
     tests -.-> services
     withservices -.-> services

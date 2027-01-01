@@ -45,8 +45,9 @@ type Config struct {
 	CompressType   string
 	LockPath       string // empty: in the repository
 	RepoType       string
-	RepoPath       string // a folder, or with RepoS3 the prefix of the objects
-	S3             *S3    // nil if the repository is local
+	RepoPath       string // a folder, with RepoSFTP on the server, or with RepoS3 the prefix of the objects
+	S3             *S3    // nil if the repository is not in a bucket
+	SFTP           *SFTP  // nil if the repository is not on an SFTP server
 	RetentionFull  int    // how many full backups of a database to keep; 0: all
 	ExpireAuto     bool   // expire the old backups after each backup
 }
@@ -71,6 +72,9 @@ func (c *Config) LogValue() slog.Value {
 	}
 	if c.S3 != nil {
 		attrs = append(attrs, c.S3.logAttrs()...)
+	}
+	if c.SFTP != nil {
+		attrs = append(attrs, c.SFTP.logAttrs()...)
 	}
 	if c.Agent != nil {
 		attrs = append(attrs, c.Agent.logAttrs("agent-")...)
@@ -174,6 +178,12 @@ const (
 	s3KeySecret    = "repo-s3-key-secret" //nolint:gosec // the name of the setting
 	s3CAFile       = "repo-s3-ca-file"
 	s3VerifyTLS    = "repo-s3-verify-tls"
+	sftpHost       = "repo-sftp-host"
+	sftpPort       = "repo-sftp-port"
+	sftpUser       = "repo-sftp-user"
+	sftpKeyFile    = "repo-sftp-private-key-file"
+	sftpPassphrase = "repo-sftp-private-key-passphrase" //nolint:gosec // the name of the setting
+	sftpKnownHosts = "repo-sftp-known-hosts-file"
 	retentionFull  = "repo-retention-full"
 	expireAuto     = "repo-expire-auto"
 	stanzaKey      = "stanza-key"
@@ -209,7 +219,7 @@ func settings() []setting {
 		{name: dataLocalPath, served: true},
 		{name: compressType, fallback: "none", check: oneOf("zst", "gz", "none")},
 		{name: lockPath},
-		{name: repoType, fallback: RepoLocal, check: oneOf(RepoLocal, RepoS3)},
+		{name: repoType, fallback: RepoLocal, check: oneOf(RepoLocal, RepoS3, RepoSFTP)},
 		{name: repoPath, fallback: "/var/lib/fbvault"},
 		{name: s3Bucket, check: checkBucket},
 		{name: s3Endpoint, check: func(s string) error { _, err := s3.ParseEndpoint(s); return err }},
@@ -219,6 +229,12 @@ func settings() []setting {
 		{name: s3KeySecret},
 		{name: s3CAFile},
 		{name: s3VerifyTLS, fallback: "true", boolean: true, check: oneOf("true", "false")},
+		{name: sftpHost, check: checkHost},
+		{name: sftpPort, fallback: "22", number: true, check: checkPort},
+		{name: sftpUser},
+		{name: sftpKeyFile},
+		{name: sftpPassphrase},
+		{name: sftpKnownHosts},
 		{name: retentionFull, number: true, check: func(s string) error { _, err := parseCount(s); return err }},
 		{name: expireAuto, fallback: "false", boolean: true, check: oneOf("true", "false")},
 		{name: stanzaKey, served: true, check: checkKey},
@@ -357,8 +373,11 @@ func Load(ctx context.Context, src Sources, uses Uses) (*Config, error) {
 		return nil, err
 	}
 	names := needed(uses, values[agentAddress] != "")
-	if values[repoType] == RepoS3 {
+	switch values[repoType] {
+	case RepoS3:
 		names = append(names, s3Bucket, s3Region, s3Key, s3KeySecret)
+	case RepoSFTP:
+		names = append(names, repoPath, sftpHost, sftpUser, sftpKeyFile, sftpKnownHosts)
 	}
 	if err := checkMissing(values, names...); err != nil {
 		return nil, err
@@ -476,6 +495,11 @@ func build(values map[string]string) (*Config, error) {
 		c.S3 = buildS3(values)
 	}
 	var err error
+	if c.RepoType == RepoSFTP {
+		if c.SFTP, err = buildSFTP(values); err != nil {
+			return nil, err
+		}
+	}
 	if dsn := values[sqlDSN]; dsn != "" {
 		if c.SQLDSN, err = parseDSN(dsn); err != nil {
 			return nil, fmt.Errorf("%s: %w", sqlDSN, err)

@@ -70,7 +70,7 @@ func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, 
 	if err != nil {
 		return err
 	}
-	if cfg.S3 == nil && cfg.LockPath == "" {
+	if !onServer(cfg) && cfg.LockPath == "" {
 		// The lock would create it too, but without a sync.
 		if err := repository.CreateLockFolder(ctx); err != nil {
 			return err
