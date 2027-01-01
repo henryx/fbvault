@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"path"
 	"strings"
-	"sync"
 	"time"
 
 	"fbvault/internal/s3"
@@ -21,8 +20,6 @@ const (
 	// cleanLimit is how long the deletion of an incomplete backup may take after
 	// a cancellation.
 	cleanLimit = time.Minute
-	// readers is how many descriptions of backups are read together.
-	readers = 8
 )
 
 // ErrUnreadable means that the data of a backup could not be read, for a reason
@@ -120,32 +117,19 @@ func (s bucketStore) descriptions(ctx context.Context, folder string) ([]descrip
 	if err != nil {
 		return nil, err
 	}
-	results := make([]description, len(ids))
-	next := make(chan int)
-	var wg sync.WaitGroup
-	// They end when next is closed.
-	for range min(readers, len(ids)) {
-		wg.Go(func() {
-			for i := range next {
-				data, err := s.read(ctx, path.Join(folder, ids[i], infoFile))
-				results[i] = description{id: ids[i], data: data, err: err}
-			}
-		})
+	files := make([]string, 0, len(ids))
+	for _, id := range ids {
+		files = append(files, path.Join(folder, id, infoFile))
 	}
-	for i := range ids {
-		next <- i
-	}
-	close(next)
-	wg.Wait()
 	var found []description
-	for _, d := range results {
-		if errors.Is(d.err, fs.ErrNotExist) {
+	for i, c := range readTogether(ctx, s, files) {
+		if errors.Is(c.err, fs.ErrNotExist) {
 			continue // it is being stored or deleted, or a killed command left it
 		}
-		if d.err != nil {
-			return nil, fmt.Errorf("read the backup %s: %w", d.id, d.err)
+		if c.err != nil {
+			return nil, fmt.Errorf("read the backup %s: %w", ids[i], c.err)
 		}
-		found = append(found, d)
+		found = append(found, description{id: ids[i], data: c.data})
 	}
 	return found, nil
 }

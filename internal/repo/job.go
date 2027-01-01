@@ -195,7 +195,8 @@ func (r *Repo) pruneJobs(ctx context.Context, folder, running string) error {
 func (r *Repo) Jobs(ctx context.Context, stanza string) ([]Job, error) {
 	folder := jobFolder(stanza)
 	running := path.Join(folder, runningLock)
-	jobs, _, err := r.readJobs(ctx, folder)
+	ended := make(map[string]Job)
+	jobs, _, err := r.readJobs(ctx, folder, ended)
 	for {
 		if (err != nil && DamagedIn(err) == nil) || !slices.ContainsFunc(jobs, isRunning) {
 			return jobs, err
@@ -205,7 +206,7 @@ func (r *Repo) Jobs(ctx context.Context, stanza string) ([]Job, error) {
 			return nil, fmt.Errorf("find the running job: %w", lockErr)
 		}
 		// If a job started or ended meanwhile, the records were old.
-		again, newest, againErr := r.readJobs(ctx, folder)
+		again, newest, againErr := r.readJobs(ctx, folder, ended)
 		same := slices.EqualFunc(jobs, again, func(a, b Job) bool { return a.Same(b) && a.State == b.State })
 		jobs, err = again, againErr
 		if !same {
@@ -232,8 +233,9 @@ func isRunning(j Job) bool { return j.State == Running }
 
 // readJobs returns the jobs in a folder, the newest first, and the name of the
 // newest record, damaged or not. If some are damaged, it returns the others
-// with a DamagedError.
-func (r *Repo) readJobs(ctx context.Context, folder string) (jobs []Job, newest string, err error) {
+// with a DamagedError. ended has the jobs that it need not read, by name, and it
+// adds those that have ended: their records don't change any more.
+func (r *Repo) readJobs(ctx context.Context, folder string, ended map[string]Job) (jobs []Job, newest string, err error) {
 	names, err := r.jobNames(ctx, folder)
 	if err != nil {
 		return nil, "", err
@@ -241,20 +243,30 @@ func (r *Repo) readJobs(ctx context.Context, folder string) (jobs []Job, newest 
 	if len(names) > 0 {
 		newest = names[len(names)-1]
 	}
-	var damaged []Damaged
+	var unknown, files []string
 	for _, name := range names {
-		file := path.Join(folder, name+jobExtension)
-		data, err := r.store.read(ctx, file)
-		if errors.Is(err, fs.ErrNotExist) {
+		if j, ok := ended[name]; ok {
+			jobs = append(jobs, j)
+			continue
+		}
+		unknown = append(unknown, name)
+		files = append(files, path.Join(folder, name+jobExtension))
+	}
+	var damaged []Damaged
+	for i, c := range readTogether(ctx, r.store, files) {
+		if errors.Is(c.err, fs.ErrNotExist) {
 			continue // a job that started since then forgot it
 		}
-		if err != nil {
-			return nil, "", fmt.Errorf("read a job: %w", err)
+		if c.err != nil {
+			return nil, "", fmt.Errorf("read a job: %w", c.err)
 		}
-		j := Job{name: name}
-		if err := json.Unmarshal(data, &j); err != nil {
-			damaged = append(damaged, Damaged{Path: r.store.location(file), Err: err})
+		j := Job{name: unknown[i]}
+		if err := json.Unmarshal(c.data, &j); err != nil {
+			damaged = append(damaged, Damaged{Path: r.store.location(files[i]), Err: err})
 			continue
+		}
+		if !isRunning(j) {
+			ended[j.name] = j
 		}
 		jobs = append(jobs, j)
 	}

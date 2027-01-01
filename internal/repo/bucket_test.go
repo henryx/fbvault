@@ -38,6 +38,15 @@ type fakeBucket struct {
 	down    error                  // the error of each request
 	put     func(key string) error // called before a write
 	losePut bool                   // the next Put writes, but its answer is lost and it is sent again
+	reads   int                    // the calls of Get and List
+
+	latency time.Duration // of Get and List; set it before they are called
+}
+
+// wait waits for the latency of a read, and counts it.
+func (f *fakeBucket) wait() {
+	time.Sleep(f.latency)
+	f.set(func() { f.reads++ })
 }
 
 func newFakeBucket() *fakeBucket { return &fakeBucket{objects: make(map[string]fakeObject)} }
@@ -84,6 +93,7 @@ func (f *fakeBucket) Put(ctx context.Context, key string, data []byte, c s3.Cond
 }
 
 func (f *fakeBucket) Get(ctx context.Context, key string) ([]byte, s3.Object, error) {
+	f.wait()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.check(ctx, key, s3.Condition{}); err != nil {
@@ -112,6 +122,7 @@ func (f *fakeBucket) Delete(ctx context.Context, key string, c s3.Condition) err
 }
 
 func (f *fakeBucket) List(ctx context.Context, prefix, delimiter string) (keys, folders []string, err error) {
+	f.wait()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.check(ctx, "", s3.Condition{}); err != nil {
@@ -309,6 +320,48 @@ func TestBucketJobs(t *testing.T) {
 		killed.lock.(*lease).end()
 		time.Sleep(leaseTime + time.Second)
 		assert.NotContains(t, state(), Running)
+	})
+}
+
+// measure returns how many reads do makes, and how many of them in a row.
+func (f *fakeBucket) measure(do func()) (reads, inARow int) {
+	f.latency = 50 * time.Millisecond
+	defer func() { f.latency = 0 }()
+	f.set(func() { f.reads = 0 })
+	start := time.Now()
+	do()
+	f.set(func() { reads = f.reads })
+	return reads, int(time.Since(start) / f.latency)
+}
+
+func TestBucketJobsReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		r, b := inFakeBucket("")
+		var running *RunningJob
+		for i := range keptJobs {
+			j, err := r.StartJob(ctx, "fb01", "backup", "Sales")
+			require.NoError(t, err)
+			if i == keptJobs-1 {
+				running = j
+				break
+			}
+			require.NoError(t, j.Finish(ctx, Completed, ""))
+			time.Sleep(time.Millisecond)
+		}
+		var jobs []Job
+		var err error
+		reads, inARow := b.measure(func() { jobs, err = r.Jobs(ctx, "fb01") })
+		require.NoError(t, err)
+		require.Len(t, jobs, keptJobs)
+		assert.Equal(t, Running, jobs[0].State)
+		// The list and the records; the lock; the list again and the running one.
+		assert.Equal(t, 1+keptJobs+1+2, reads)
+		assert.Equal(t, 1+3+1+2, inARow, "the records are read together")
+		require.NoError(t, running.Finish(ctx, Completed, ""))
+		reads, inARow = b.measure(func() { _, err = r.Jobs(ctx, "fb01") })
+		require.NoError(t, err)
+		assert.Equal(t, []int{1 + keptJobs, 4}, []int{reads, inARow})
 	})
 }
 
