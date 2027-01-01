@@ -24,6 +24,7 @@ flowchart TD
         firebird["internal/firebird/<br>Services API and SQL of the server"]
         repo["internal/repo/<br>layout of the repository, in a folder or on S3"]
         s3["internal/s3/<br>client of S3, with only the standard library"]
+        sftp["internal/sftp/<br>client of SFTP"]
         storage["internal/storage/<br>compressed files with checksums"]
         lock["internal/lock/<br>stanza lock"]
     end
@@ -32,7 +33,7 @@ flowchart TD
     subgraph e2e["test/e2e/ (module fbvault/test/e2e)"]
         tests["test/e2e/<br>e2e tests"]
         withservices["cmd/withservices/<br>runs the integration tests with each Firebird"]
-        services["services/<br>Firebird and S3 (Silo) containers, spool folder"]
+        services["services/<br>Firebird, S3 (Silo) and SFTP (OpenSSH) containers, spool folder"]
     end
     cmd --> api
     api --> config
@@ -117,7 +118,8 @@ Run a single test: `go test ./internal/<package>/... -run TestName -v`, or `make
   test needs them, and remove them at the end; don't add Makefile steps for containers. The integration tests are in the
   main module, so `withservices` starts the containers for them and passes `TEST_SQL_DSN`,
   `TEST_SQL_PASSWORD`, `TEST_SPOOL_PATH`, `TEST_SPOOL_LOCAL_PATH`, `TEST_S3_ENDPOINT`, `TEST_S3_BUCKET`, `TEST_S3_KEY`,
-  `TEST_S3_KEY_SECRET` and `TEST_S3_CA_FILE`; it runs them once for each Firebird version
+  `TEST_S3_KEY_SECRET`, `TEST_S3_CA_FILE`, `TEST_SFTP_HOST`, `TEST_SFTP_PORT`, `TEST_SFTP_USER`,
+  `TEST_SFTP_PRIVATE_KEY_FILE` and `TEST_SFTP_KNOWN_HOSTS_FILE`; it runs them once for each Firebird version
 - Tests read their settings from `TEST_*` env vars (`TEST_BIN`; `TEST_IMAGE`, `TEST_IMAGE_VERSION`, `TEST_CONTAINER_TOOL`
   for the image tests, which skip without `TEST_IMAGE`; `TEST_RPM_DIR`, `TEST_DEB_DIR`, `TEST_PACKAGE_VERSION` for the
   package tests, which skip without the folder), never `FBVAULT_*`, so the binary under test doesn't pick them up.

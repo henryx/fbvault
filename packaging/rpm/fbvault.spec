@@ -12,9 +12,10 @@ Summary:        Back up and restore Firebird databases
 
 # FBVault is Apache-2.0. The Go modules linked in the binary are MIT
 # (BurntSushi/toml, alecthomas/kong, nakagami/chacha20, nakagami/firebirdsql,
-# and the xxhash of klauspost/compress) or BSD-3-Clause (kardianos/osext,
-# klauspost/compress, nyarla/go-crypt, golang.org/x/text).
-License:        Apache-2.0 AND MIT AND BSD-3-Clause
+# and the xxhash of klauspost/compress), BSD-3-Clause (kardianos/osext,
+# klauspost/compress, kr/fs, nyarla/go-crypt, golang.org/x/crypto,
+# golang.org/x/sys, golang.org/x/text) or BSD-2-Clause (pkg/sftp).
+License:        Apache-2.0 AND MIT AND BSD-3-Clause AND BSD-2-Clause
 URL:            https://github.com/henryx/fbvault
 Source0:        fbvault-%{binary_version}.tar.gz
 Source1:        fbvault-%{binary_version}-vendor.tar.gz
