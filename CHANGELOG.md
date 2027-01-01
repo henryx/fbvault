@@ -14,6 +14,12 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 - The repository can be in a bucket of Amazon S3, or of a compatible server such as MinIO, with `repo-type = "s3"` and the settings
   `repo-s3-*`. All the commands work with it, also through an agent.
 
+### Changed
+
+- `verify` goes on after a backup that it has no permission to read, instead of stopping without results, and shows it, and those that
+  need it, with the new result `unreadable`. With a repository on S3, so are those that a lost connection or the server keep it from
+  reading.
+
 ### Fixed
 
 - A file that someone left in the folder of a database in the repository no longer makes `list`, `verify` and `expire` fail for

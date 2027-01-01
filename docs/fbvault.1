@@ -81,9 +81,11 @@ The default is
 .BR text .
 .SS verify
 Read the backups in the repository, and check that they are as they were made.
-Its exit status is 1 if one is damaged, or needs one that is, and if one can't be
-read, for example because the connection to the S3 server is lost: it then prints
-no results.
+Its exit status is 1 if one is damaged, or needs one that is.
+It is 1 also if one is
+.BR unreadable :
+it, or one that it needs, could not be read, for example because the connection
+to the S3 server was lost, so it may be good.
 .TP
 \fB\-d, \-\-db\fR \fINAME\fR
 Only the backups of this database.

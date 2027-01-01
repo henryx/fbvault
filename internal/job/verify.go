@@ -21,6 +21,9 @@ const (
 	VerifyOK       = "ok"
 	VerifyDamaged  = "damaged"
 	VerifyUnusable = "unusable" // not damaged, but one that it needs is damaged or missing
+	// VerifyUnreadable tells that it, or one that it needs, could not be read, for
+	// a reason that tells nothing of the backup: it may be good.
+	VerifyUnreadable = "unreadable"
 )
 
 // Verification is the result of the check of a backup.
@@ -39,10 +42,9 @@ type Verification struct {
 // Verify reads the backups of a database, or those of all the databases of the
 // stanza if database is empty, and checks that they are as they were made. With
 // an ID, it checks only that backup of the database and those it needs. The
-// results are by database and start time. It fails if it can't read a backup for
-// a reason that tells nothing of it, such as a lost connection to the bucket. It
-// takes no lock and doesn't use the server; it leaves out the backups that are
-// deleted meanwhile.
+// results are by database and start time. If the repository stops answering, it
+// doesn't try to read the backups that are left. It takes no lock and doesn't
+// use the server; it leaves out the backups that are deleted meanwhile.
 func Verify(ctx context.Context, logger *slog.Logger, cfg *config.Config, database, id string) ([]Verification, error) {
 	backups, err := readBackups(ctx, cfg, database)
 	damaged := repo.DamagedIn(err)
@@ -70,8 +72,16 @@ func Verify(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 	if err != nil {
 		return nil, err
 	}
+	answers := true
 	for _, v := range all {
-		if err := v.check(ctx, logger, cfg, repository); err != nil {
+		if !answers {
+			// Each would take minutes to fail.
+			if v.Result == "" {
+				v.Result, v.Message = VerifyUnreadable, "not read: the repository doesn't answer any more"
+			}
+			continue
+		}
+		if answers, err = v.check(ctx, logger, cfg, repository); err != nil {
 			return nil, err
 		}
 	}
@@ -103,41 +113,38 @@ func neededBy(all []*Verification, id string) ([]*Verification, error) {
 }
 
 // check reads the data of the backup, if it has a description, and sets the
-// result.
-func (v *Verification) check(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo) error {
+// result. It tells whether the repository still answers.
+func (v *Verification) check(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo) (answers bool, err error) {
 	var readErr error
 	if v.Result == "" {
 		logger.Info("verifying the backup", "database", v.Database, "id", v.ID, "stored-size", v.backup.StoredSize)
 		readErr = repository.Read(ctx, cfg.Stanza, v.backup, io.Discard)
-		if ctx.Err() != nil || errors.Is(readErr, fs.ErrPermission) {
-			return fmt.Errorf("verify the backups: %w", cmp.Or(ctx.Err(), readErr))
-		}
 	}
-	exists, err := repository.BackupExists(ctx, cfg.Stanza, v.backup)
-	if err != nil {
-		return err
+	exists, existsErr := repository.BackupExists(ctx, cfg.Stanza, v.backup)
+	if err := ctx.Err(); err != nil {
+		return false, fmt.Errorf("verify the backups: %w", err)
 	}
-	v.gone = !exists
-	if exists && errors.Is(readErr, repo.ErrUnreadable) {
-		// It tells nothing of the backup, which may be good.
-		return fmt.Errorf("verify the backups: %w", readErr)
-	}
+	v.gone = existsErr == nil && !exists
 	switch {
 	case v.Result != "":
 	case readErr == nil:
 		v.Result = VerifyOK
 	case errors.Is(readErr, storage.ErrChecksum):
 		v.Result, v.Message = VerifyDamaged, "the checksum doesn't match"
+	case errors.Is(readErr, repo.ErrUnreadable), errors.Is(readErr, fs.ErrPermission), existsErr != nil:
+		// It tells nothing of the backup, which may be good.
+		v.Result, v.Message = VerifyUnreadable, readErr.Error()
 	case errors.Is(readErr, fs.ErrNotExist):
 		v.Result, v.Message = VerifyDamaged, v.backup.Name+" is missing"
 	default:
 		v.Result, v.Message = VerifyDamaged, readErr.Error()
 	}
-	return nil
+	return existsErr == nil, nil
 }
 
 // withChains returns the results of the backups that are still there, where a
-// good backup is unusable if one that it needs is not good.
+// good backup is unusable if one that it needs is not good, or unreadable if that
+// is not known.
 func withChains(all []*Verification) []Verification {
 	type key struct{ database, id string }
 	byID := make(map[key]*Verification, len(all))
@@ -151,7 +158,7 @@ func withChains(all []*Verification) []Verification {
 		}
 		result := *v
 		// No more steps than backups: a wrong description can make a loop.
-		for base, steps := v, 0; result.Result == VerifyOK && base.backup.BasedOn != ""; steps++ {
+		for base, steps := v, 0; v.Result == VerifyOK && result.Result != VerifyUnusable && base.backup.BasedOn != ""; steps++ {
 			id := base.backup.BasedOn
 			next, ok := byID[key{v.Database, id}]
 			switch {
@@ -160,6 +167,11 @@ func withChains(all []*Verification) []Verification {
 			case next.gone:
 				// A backup goes after those that need it, so this one is gone too.
 				v.gone = true
+			case next.Result == VerifyUnreadable:
+				// Go on: one before it may be damaged.
+				if result.Result == VerifyOK {
+					result.Result, result.Message = VerifyUnreadable, "it needs "+id+", which could not be read"
+				}
 			case next.Result != VerifyOK:
 				result.Result, result.Message = VerifyUnusable, "it needs "+id
 			}

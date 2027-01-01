@@ -183,8 +183,8 @@ func TestS3Interrupted(t *testing.T) {
 }
 
 // cutDownloads returns the URL of a proxy of the S3 server, which closes the
-// connection in the middle of the data of each backup.
-func cutDownloads(t *testing.T) string {
+// connection in the middle of the data of the backup with an ID.
+func cutDownloads(t *testing.T, id string) string {
 	t.Helper()
 	silo, err := servers.Silo(t.Context())
 	require.NoError(t, err)
@@ -201,7 +201,7 @@ func cutDownloads(t *testing.T) string {
 		},
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}},
 		ModifyResponse: func(r *http.Response) error {
-			if strings.Contains(r.Request.URL.Path, "/database.") {
+			if strings.Contains(r.Request.URL.Path, "/"+id+"/database.") {
 				r.Body = struct {
 					io.Reader
 					io.Closer
@@ -219,17 +219,24 @@ func TestS3VerifyInterrupted(t *testing.T) {
 		const stanza, database = "s303", "UnreadInBucket"
 		createSharedDatabase(t, fb, database)
 		env := append(settings(fb, stanza, ""), s3Settings(t)...)
-		for _, args := range [][]string{{"stanza-create"}, {"backup", "--db", database}} {
+		for _, args := range [][]string{
+			{"stanza-create"}, {"backup", "--db", database, "--type", "full"}, {"backup", "--db", database, "--type", "incr"},
+			{"backup", "--db", database, "--type", "full"},
+		} {
 			r := fbvaultEnv(t, env, args...)
 			require.Equal(t, 0, r.code, r.stderr)
 		}
 		id := list(t, env)[0].ID
+		through := append(env[:len(env):len(env)], "FBVAULT_REPO_S3_ENDPOINT="+cutDownloads(t, id))
 
-		r := fbvaultEnv(t, append(env[:len(env):len(env)], "FBVAULT_REPO_S3_ENDPOINT="+cutDownloads(t)), "verify")
+		r := fbvaultEnv(t, through, "verify", "-o", "json")
 		assert.Equal(t, 1, r.code)
-		assert.Empty(t, r.stdout, "it says nothing of the backup")
-		assert.Contains(t, r.stderr, id)
-		assert.Contains(t, r.stderr, "can't be read from the bucket")
+		assert.Contains(t, r.stderr, "2 of 3 backups could not be read")
+		assert.NotContains(t, r.stderr, "can't be restored")
+		all := parseVerified(t, r)
+		require.Equal(t, []string{"unreadable", "unreadable", "ok"}, results(all))
+		assert.Contains(t, all[0].Message, "can't be read from the bucket")
+		assert.Contains(t, all[1].Message, id)
 		r = fbvaultEnv(t, env, "verify")
 		assert.Equal(t, 0, r.code, r.stderr)
 	})

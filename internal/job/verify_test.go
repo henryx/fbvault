@@ -128,8 +128,12 @@ func TestVerifyFails(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	if os.Getuid() != 0 {
 		// It says nothing of the backup.
-		require.NoError(t, os.Chmod(filepath.Join(folders[0], "database.nbk.zst"), 0))
-		_, err = Verify(t.Context(), logger, cfg, "", "")
-		require.ErrorIs(t, err, os.ErrPermission)
+		require.NoError(t, os.Chmod(filepath.Join(folders[3], "database.nbk.zst"), 0))
+		got, err := Verify(t.Context(), logger, cfg, "", "")
+		require.NoError(t, err)
+		require.Len(t, got, 4)
+		assert.Equal(t, "ok", got[2].Result)
+		assert.Equal(t, "unreadable", got[3].Result)
+		assert.Contains(t, got[3].Message, "permission denied")
 	}
 }

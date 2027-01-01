@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -183,16 +184,32 @@ func (v *verifyCmd) Run(ctx context.Context, logger *slog.Logger, cfg *config.Co
 	if err := printVerifications(stdout, v.Output, results); err != nil {
 		return err
 	}
-	bad := 0
+	return verifyError(results)
+}
+
+// verifyError returns the error of results that are not all good.
+func verifyError(results []job.Verification) error {
+	bad, unreadable := 0, 0
 	for _, r := range results {
-		if r.Result != job.VerifyOK {
+		switch r.Result {
+		case job.VerifyOK:
+		case job.VerifyUnreadable:
+			unreadable++
+		default:
 			bad++
 		}
 	}
+	var problems []string
 	if bad > 0 {
-		return fmt.Errorf("%d of %d backups can't be restored", bad, len(results))
+		problems = append(problems, fmt.Sprintf("%d of %d backups can't be restored", bad, len(results)))
 	}
-	return nil
+	if unreadable > 0 {
+		problems = append(problems, fmt.Sprintf("%d of %d backups could not be read, or need one that could not, and may be good", unreadable, len(results)))
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(problems, "; "))
 }
 
 type statusCmd struct {
