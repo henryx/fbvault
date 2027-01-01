@@ -35,6 +35,9 @@ func NewS3(client *s3.Client, prefix string) *Repo {
 	return &Repo{store: newBucketStore(client, prefix)}
 }
 
+// leaseStore is a store on a server, whose locks are leases.
+type leaseStore interface{ register(path string) register }
+
 // LockFolder returns the folder of the stanza locks in the repository, which
 // must be local.
 func (r *Repo) LockFolder() string {
@@ -80,11 +83,11 @@ func (r *Repo) LockOwner(ctx context.Context, stanza string) (lock.Owner, error)
 // AskToStop asks the command that has the lock of a stanza in the bucket to
 // stop, and returns the token of its lock for EvictLock, empty if there is none.
 func (r *Repo) AskToStop(ctx context.Context, stanza string) (token string, err error) {
-	return r.store.(bucketStore).askToStop(ctx, lockFile(stanza))
+	return askLeaseToStop(ctx, r.store.(leaseStore).register(lockFile(stanza)))
 }
 
 // EvictLock is AcquireLock, but it also takes the lock from the command that has
 // it with a token.
 func (r *Repo) EvictLock(ctx context.Context, stanza string, owner lock.Owner, token string) (Lock, error) {
-	return r.store.(bucketStore).take(ctx, lockFile(stanza), owner, token)
+	return takeLease(ctx, r.store.(leaseStore).register(lockFile(stanza)), owner, token)
 }
