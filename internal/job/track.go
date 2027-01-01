@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"slices"
 	"time"
@@ -12,8 +13,8 @@ import (
 	"fbvault/internal/repo"
 )
 
-// cancelPoll is how often a job looks for a request to cancel it, and Cancel
-// for the end of the job.
+// cancelPoll is how often a job looks for a request to cancel it. Cancel looks
+// for the end of the job more often, unless the repository is in a bucket.
 const cancelPoll = 500 * time.Millisecond
 
 // tracker records in the repository what a job is doing.
@@ -133,27 +134,29 @@ func Cancel(ctx context.Context, logger *slog.Logger, cfg *config.Config) error 
 		return err
 	}
 	logger.Info("cancelling", "command", target.Command, "database", target.Database, "host", target.Host, "pid", target.PID)
+	poll := cancelPoll / 5
+	if cfg.S3 != nil {
+		poll = bucketPoll
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("wait for the end of the job: %w", ctx.Err())
-		case <-time.After(cancelPoll / 5):
+		case <-time.After(poll):
 		}
-		if jobs, err = repository.Jobs(ctx, cfg.Stanza); err != nil && repo.DamagedIn(err) == nil {
-			return err
-		}
-		if err != nil && !slices.ContainsFunc(jobs, target.Same) {
+		now, err := repository.Refresh(ctx, cfg.Stanza, target)
+		if repo.DamagedIn(err) != nil || errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("can't tell how the job ended: %w", err)
 		}
-		for _, j := range jobs {
-			if !j.Same(target) || j.State == repo.Running {
-				continue
-			}
-			if j.State != repo.Cancelled {
-				return fmt.Errorf("the %s of %s ended before it was cancelled: %s: %s", j.Command, j.Database, j.State, j.Message)
-			}
-			logger.Info("cancelled", "command", j.Command, "database", j.Database)
-			return nil
+		switch {
+		case err != nil:
+			return err
+		case now.State == repo.Running:
+			continue
+		case now.State != repo.Cancelled:
+			return fmt.Errorf("the %s of %s ended before it was cancelled: %s: %s", now.Command, now.Database, now.State, now.Message)
 		}
+		logger.Info("cancelled", "command", now.Command, "database", now.Database)
+		return nil
 	}
 }

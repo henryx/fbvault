@@ -159,3 +159,67 @@ func TestJobsWhileTheyChange(t *testing.T) {
 		}
 	}
 }
+
+func TestRefresh(t *testing.T) {
+	ctx := t.Context()
+	r := New(t.TempDir())
+	start := func() (*RunningJob, Job) {
+		j, err := r.StartJob(ctx, "fb01", "backup", "Sales")
+		require.NoError(t, err)
+		jobs, err := r.Jobs(ctx, "fb01")
+		require.NoError(t, err)
+		return j, jobs[0]
+	}
+	state := func(j Job) string {
+		now, err := r.Refresh(ctx, "fb01", j)
+		require.NoError(t, err)
+		assert.True(t, now.Same(j))
+		return now.State
+	}
+	j, first := start()
+	require.NoError(t, j.Step(ctx, "copying"))
+	now, err := r.Refresh(ctx, "fb01", first)
+	require.NoError(t, err)
+	assert.Equal(t, []string{Running, "copying"}, []string{now.State, now.Message})
+	// As a version that doesn't record which job is running.
+	lockFile := filepath.Join(r.store.location(j.folder), runningLock)
+	require.NoError(t, os.Truncate(lockFile, 0))
+	assert.Equal(t, Running, state(first))
+	require.NoError(t, j.Finish(ctx, Cancelled, "copying"))
+	assert.Equal(t, Cancelled, state(first))
+
+	killed, second := start()
+	require.NoError(t, killed.lock.Release(ctx))
+	assert.Equal(t, Interrupted, state(second))
+	next, _ := start()
+	assert.Equal(t, Interrupted, state(second), "the lock is of the next one")
+	assert.Equal(t, Cancelled, state(first))
+
+	path := filepath.Join(r.store.location(next.folder), killed.name+jobExtension)
+	require.NoError(t, os.Truncate(path, 0))
+	_, err = r.Refresh(ctx, "fb01", second)
+	require.Len(t, DamagedIn(err), 1)
+	assert.Equal(t, path, DamagedIn(err)[0].Path)
+	require.NoError(t, os.Remove(path))
+	_, err = r.Refresh(ctx, "fb01", second)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NoError(t, next.Finish(ctx, Completed, ""))
+}
+
+// None of these jobs is interrupted, whenever Refresh looks.
+func TestRefreshWhileItEnds(t *testing.T) {
+	r := New(t.TempDir())
+	for range 30 {
+		j, err := r.StartJob(t.Context(), "fb01", "backup", "Sales")
+		require.NoError(t, err)
+		ended := make(chan error, 1)
+		// It ends at once; the test waits for it below.
+		go func() { ended <- j.Finish(t.Context(), Completed, "") }()
+		for now := (Job{State: Running, name: j.name}); now.State != Completed; {
+			now, err = r.Refresh(t.Context(), "fb01", now)
+			require.NoError(t, err)
+			require.NotEqual(t, Interrupted, now.State)
+		}
+		require.NoError(t, <-ended)
+	}
+}

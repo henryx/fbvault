@@ -17,7 +17,8 @@ import (
 
 const (
 	lockPoll = 50 * time.Millisecond
-	// bucketPoll is lockPoll for a lock in a bucket: each time is a request.
+	// bucketPoll is how often to look at something in a bucket: each time is a
+	// request or more.
 	bucketPoll = time.Second
 	// killLimit is how long a killed process may take to end. It is longer only
 	// if the system can't end it, for example while it waits for a network share.
