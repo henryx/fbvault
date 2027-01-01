@@ -18,6 +18,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -109,7 +110,7 @@ func New(cfg Config) (*Client, error) {
 				if err != nil {
 					return nil, err
 				}
-				return silentConn{conn}, nil
+				return newSilentConn(conn), nil
 			},
 			TLSHandshakeTimeout: connectTimeout,
 			TLSClientConfig:     security,
@@ -122,21 +123,52 @@ func New(cfg Config) (*Client, error) {
 	return c, nil
 }
 
-// silentConn fails when nothing goes through it for too long.
-type silentConn struct{ net.Conn }
+// maxWrite is how much a silentConn writes at a time: a limit holds for a whole
+// write, however large.
+const maxWrite = 64 * 1024
 
-func (c silentConn) Read(p []byte) (int, error) {
-	if err := c.SetReadDeadline(time.Now().Add(silence)); err != nil {
-		return 0, err
-	}
-	return c.Conn.Read(p)
+// silentConn fails when nothing goes through it for too long, in either
+// direction: while a request is sent, the transport waits for the answer.
+type silentConn struct {
+	net.Conn
+	written atomic.Pointer[time.Time] // when data was last written; nil: never
 }
 
-func (c silentConn) Write(p []byte) (int, error) {
-	if err := c.SetWriteDeadline(time.Now().Add(silence)); err != nil {
-		return 0, err
+func newSilentConn(conn net.Conn) *silentConn { return &silentConn{Conn: conn} }
+
+func (c *silentConn) Read(p []byte) (int, error) {
+	deadline := time.Now().Add(silence)
+	for {
+		if err := c.SetReadDeadline(deadline); err != nil {
+			return 0, err
+		}
+		n, err := c.Conn.Read(p)
+		if n > 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+			return n, err
+		}
+		written := c.written.Load()
+		if written == nil || !written.Add(silence).After(deadline) {
+			return n, err
+		}
+		deadline = written.Add(silence)
 	}
-	return c.Conn.Write(p)
+}
+
+func (c *silentConn) Write(p []byte) (written int, err error) {
+	for {
+		if err := c.SetWriteDeadline(time.Now().Add(silence)); err != nil {
+			return written, err
+		}
+		n, err := c.Conn.Write(p[written:min(written+maxWrite, len(p))])
+		written += n
+		if n > 0 {
+			now := time.Now()
+			c.written.Store(&now)
+		}
+		if err != nil || written == len(p) {
+			return written, err
+		}
+	}
 }
 
 // Error is an answer of the server that is not a success.
