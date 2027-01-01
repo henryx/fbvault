@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"io"
+	"sync"
 
 	"fbvault/internal/lock"
 )
@@ -52,6 +53,37 @@ type description struct {
 	id   string
 	data []byte
 	err  error
+}
+
+// readers is how many files are read together.
+const readers = 8
+
+// content is that of a file, or why it can't be read.
+type content struct {
+	data []byte
+	err  error
+}
+
+// readTogether reads files, and returns their contents in the same order. In a
+// bucket each takes the time of a request.
+func readTogether(ctx context.Context, s store, paths []string) []content {
+	contents := make([]content, len(paths))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	// They end when next is closed.
+	for range min(readers, len(paths)) {
+		wg.Go(func() {
+			for i := range next {
+				contents[i].data, contents[i].err = s.read(ctx, paths[i])
+			}
+		})
+	}
+	for i := range paths {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	return contents
 }
 
 // Lock is a lock that this process holds.
