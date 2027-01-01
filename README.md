@@ -603,15 +603,16 @@ $ fbvault --stanza fb01 verify --db Sales --set 20261217-150000F
 | `-s`, `--set ID` | only this backup, and those it needs to be restored; needs `--db` |
 | `-o`, `--output text\|json` | the format; default `text` |
 
-`verify` reads the backups in the repository from beginning to end, and compares their size and SHA-256 checksum with those recorded when they were made. It goes on after a damaged one, and prints the result of each, in the order of [`list`](#list):
+`verify` reads the backups in the repository from beginning to end, and compares their size and SHA-256 checksum with those recorded when they were made. It goes on after one that is damaged or that it can't read, and prints the result of each, in the order of [`list`](#list):
 
 | Result | Meaning |
 |---|---|
 | `ok` | the backup, and those it needs, are as they were made |
 | `damaged` | its data or its `backup.json` is damaged or missing |
 | `unusable` | it is not damaged, but one that it needs is damaged or missing, so it can't be restored |
+| `unreadable` | FBVault could not read it, or one that it needs, so it can't tell whether it is good |
 
-If `verify` can't read a backup for a reason that tells nothing of it, it doesn't call it `damaged`: it stops with an error that names the backup, and prints no results. This happens if it has no permission to read the file or, with a repository [on S3](#repository-on-s3), if the connection is lost or the server refuses the request. Solve the problem, or run it again.
+A backup is `unreadable` if FBVault has no permission to read its file or, with a repository [on S3](#repository-on-s3), if the connection is lost or the server refuses the request: the message says why. Don't delete it: solve the problem, and verify it again with `--set`. If the repository doesn't answer at all any more, `verify` doesn't try the backups that are left, and shows them as `unreadable` too.
 
 If every result is `ok`, or there are no backups, the exit code is `0`; otherwise it is `1`, so a scheduled job can tell.
 
