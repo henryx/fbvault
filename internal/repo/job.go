@@ -229,6 +229,42 @@ func (r *Repo) Jobs(ctx context.Context, stanza string) ([]Job, error) {
 	}
 }
 
+// Refresh returns a job, of an earlier call of Jobs, as it is now. It reads much
+// less than Jobs. If the record is damaged, the error is a DamagedError.
+func (r *Repo) Refresh(ctx context.Context, stanza string, j Job) (Job, error) {
+	folder := jobFolder(stanza)
+	now, err := r.readJob(ctx, folder, j.name)
+	if err != nil || !isRunning(now) {
+		return now, err
+	}
+	owner, held, err := r.store.holder(ctx, path.Join(folder, runningLock))
+	if err != nil {
+		return Job{}, fmt.Errorf("find the running job: %w", err)
+	}
+	// Without a name, the lock is of FBVault 0.4, or was taken just now.
+	if held && (owner.Job == j.name || owner.Job == "") {
+		return now, nil
+	}
+	// If it ended meanwhile, the record was old.
+	if now, err = r.readJob(ctx, folder, j.name); err == nil && isRunning(now) {
+		now.State = Interrupted
+	}
+	return now, err
+}
+
+func (r *Repo) readJob(ctx context.Context, folder, name string) (Job, error) {
+	file := path.Join(folder, name+jobExtension)
+	data, err := r.store.read(ctx, file)
+	if err != nil {
+		return Job{}, fmt.Errorf("read a job: %w", err)
+	}
+	j := Job{name: name}
+	if err := json.Unmarshal(data, &j); err != nil {
+		return Job{}, damagedError([]Damaged{{Path: r.store.location(file), Err: err}})
+	}
+	return j, nil
+}
+
 func isRunning(j Job) bool { return j.State == Running }
 
 // readJobs returns the jobs in a folder, the newest first, and the name of the

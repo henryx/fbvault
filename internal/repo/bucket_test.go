@@ -358,6 +358,9 @@ func TestBucketJobsReads(t *testing.T) {
 		// The list and the records; the lock; the list again and the running one.
 		assert.Equal(t, 1+keptJobs+1+2, reads)
 		assert.Equal(t, 1+3+1+2, inARow, "the records are read together")
+		reads, _ = b.measure(func() { _, err = r.Refresh(ctx, "fb01", jobs[0]) })
+		require.NoError(t, err)
+		assert.Equal(t, 2, reads, "its record and the lock")
 		require.NoError(t, running.Finish(ctx, Completed, ""))
 		reads, inARow = b.measure(func() { _, err = r.Jobs(ctx, "fb01") })
 		require.NoError(t, err)
