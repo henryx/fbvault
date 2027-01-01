@@ -6,7 +6,8 @@
 // The command finds the server in TEST_SQL_DSN, TEST_SQL_PASSWORD,
 // TEST_SPOOL_PATH and TEST_SPOOL_LOCAL_PATH, and an S3 server in
 // TEST_S3_ENDPOINT, TEST_S3_BUCKET, TEST_S3_KEY, TEST_S3_KEY_SECRET and
-// TEST_S3_CA_FILE. Without a container engine it runs once without them, unless
+// TEST_S3_CA_FILE, and an SFTP server in TEST_SFTP_HOST, TEST_SFTP_PORT,
+// TEST_SFTP_USER, TEST_SFTP_PRIVATE_KEY_FILE and TEST_SFTP_KNOWN_HOSTS_FILE. Without a container engine it runs once without them, unless
 // TEST_REQUIRE_SERVICES is set.
 package main
 
@@ -59,9 +60,14 @@ func run(ctx context.Context, command []string) (err error) {
 		})
 	}
 	wg.Go(func() { _, _ = pool.Silo(ctx) })
+	wg.Go(func() { _, _ = pool.OpenSSH(ctx) })
 	wg.Wait()
 
 	silo, err := pool.Silo(ctx)
+	if err != nil {
+		return err
+	}
+	openssh, err := pool.OpenSSH(ctx)
 	if err != nil {
 		return err
 	}
@@ -87,6 +93,11 @@ func run(ctx context.Context, command []string) (err error) {
 			"TEST_S3_KEY=" + silo.Key,
 			"TEST_S3_KEY_SECRET=" + silo.Secret,
 			"TEST_S3_CA_FILE=" + silo.CAFile,
+			"TEST_SFTP_HOST=" + openssh.Host,
+			"TEST_SFTP_PORT=" + openssh.Port,
+			"TEST_SFTP_USER=" + services.OpenSSHUser,
+			"TEST_SFTP_PRIVATE_KEY_FILE=" + openssh.PrivateKeyFile,
+			"TEST_SFTP_KNOWN_HOSTS_FILE=" + openssh.KnownHostsFile,
 		}); err != nil {
 			errs = append(errs, fmt.Errorf("with Firebird %s: %w", version, err))
 		}

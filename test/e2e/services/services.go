@@ -55,6 +55,10 @@ type Pool struct {
 	siloOnce sync.Once // starts silo
 	silo     *Silo
 	siloErr  error
+
+	opensshOnce sync.Once // starts openssh
+	openssh     *OpenSSH
+	opensshErr  error
 }
 
 type entry struct {
@@ -102,6 +106,13 @@ func (p *Pool) Silo(ctx context.Context) (*Silo, error) {
 	return p.silo, p.siloErr
 }
 
+// OpenSSH returns the SFTP server. The first call starts it; if that fails, later
+// calls return the same error.
+func (p *Pool) OpenSSH(ctx context.Context) (*OpenSSH, error) {
+	p.opensshOnce.Do(func() { p.openssh, p.opensshErr = startOpenSSH(ctx) })
+	return p.openssh, p.opensshErr
+}
+
 // Close removes the servers and their spool folders. Call it when no other
 // call is running.
 func (p *Pool) Close(ctx context.Context) error {
@@ -117,6 +128,9 @@ func (p *Pool) Close(ctx context.Context) error {
 	clear(p.firebirds)
 	if p.silo != nil {
 		errs = append(errs, p.silo.close(ctx))
+	}
+	if p.openssh != nil {
+		errs = append(errs, p.openssh.close(ctx))
 	}
 	return errors.Join(errs...)
 }
