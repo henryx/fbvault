@@ -60,7 +60,7 @@ type settings struct {
 	Stanza            string `short:"N" placeholder:"NAME" help:"The stanza: a name for the Firebird server."`
 	SQLDSN            string `name:"sql-dsn" short:"D" placeholder:"USER@HOST[:PORT]" help:"The Firebird server (default port: 3050)."`
 	SQLPassword       string `name:"sql-password" short:"W" placeholder:"PASSWORD" help:"The password of the Firebird user. Other users of the host can see it: prefer the configuration file."`
-	SQLEncryption     string `name:"sql-encryption" short:"Q" placeholder:"MODE" help:"Whether to encrypt the connections to the Firebird server: enabled, if the server can; or required, which refuses the others (default: ${sql_encryption_default})."`
+	SQLDSNEncrypt     string `name:"sql-dsn-encrypt" short:"Q" placeholder:"MODE" help:"Whether to encrypt the connections to the Firebird server: enabled, if the server can; or required, which refuses the others (default: ${sql_dsn_encrypt_default})."`
 	SpoolPath         string `short:"P" placeholder:"PATH" help:"The spool folder, as the Firebird server sees it."`
 	SpoolLocalPath    string `short:"L" placeholder:"PATH" help:"The spool folder, as FBVault sees it (default: the one of --spool-path)."`
 	Mode              string `short:"M" placeholder:"MODE" help:"How to make backups: physical, with nbackup; logical, with gbak; or archive, a copy of the database file (default: ${mode_default})."`
@@ -323,7 +323,7 @@ func connectAgent(ctx context.Context, cfg *config.Config) (*agent.Client, error
 // newLocal returns the Firebird side of a stanza without an agent, or of one
 // that this agent serves.
 func newLocal(logger *slog.Logger, cfg *config.Config) *local.Firebird {
-	server := firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword), cfg.SQLEncryption == config.EncryptionRequired)
+	server := firebird.New(cfg.SQLDSN.Address(), cfg.SQLDSN.User, string(cfg.SQLPassword), cfg.SQLDSNEncrypt == config.EncryptionRequired)
 	return local.New(logger, cfg, server)
 }
 

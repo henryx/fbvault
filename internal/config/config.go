@@ -21,7 +21,7 @@ const DefaultFile = "/etc/fbvault/fbvault.toml"
 
 const defaultPort = 3050
 
-// The values of the setting sql-encryption.
+// The values of the setting sql-dsn-encrypt.
 const (
 	EncryptionEnabled  = "enabled"  // encrypt if the server can
 	EncryptionRequired = "required" // refuse a connection that is not encrypted
@@ -36,7 +36,7 @@ type Config struct {
 	AllowRestore   bool      // whether an agent accepts restores; only in AgentConfig
 	SQLDSN         DSN
 	SQLPassword    Secret
-	SQLEncryption  string // EncryptionEnabled or EncryptionRequired; of an agent, empty: enabled
+	SQLDSNEncrypt  string // EncryptionEnabled or EncryptionRequired; of an agent, empty: enabled
 	SpoolPath      string // as the Firebird server sees it
 	SpoolLocalPath string // as FBVault sees it
 	Mode           string // how to make backups: physical, logical or archive
@@ -56,7 +56,7 @@ func (c *Config) LogValue() slog.Value {
 	attrs := []slog.Attr{
 		slog.String("stanza", c.Stanza),
 		slog.String("sql-dsn", c.SQLDSN.String()),
-		slog.String("sql-encryption", c.SQLEncryption),
+		slog.String("sql-dsn-encrypt", c.SQLDSNEncrypt),
 		slog.String("spool-path", c.SpoolPath),
 		slog.String("spool-local-path", c.SpoolLocalPath),
 		slog.String("mode", c.Mode),
@@ -156,7 +156,7 @@ const (
 	stanza         = "stanza"
 	sqlDSN         = "sql-dsn"
 	sqlPassword    = "sql-password" //nolint:gosec // the name of the setting
-	sqlEncryption  = "sql-encryption"
+	sqlDSNEncrypt  = "sql-dsn-encrypt"
 	spoolPath      = "spool-path"
 	spoolLocalPath = "spool-local-path"
 	mode           = "mode"
@@ -201,7 +201,7 @@ func settings() []setting {
 		{name: stanza, check: checkStanza},
 		{name: sqlDSN, served: true, check: func(s string) error { _, err := parseDSN(s); return err }},
 		{name: sqlPassword, served: true, check: func(string) error { return nil }},
-		{name: sqlEncryption, served: true, fallback: EncryptionEnabled, check: oneOf(EncryptionEnabled, EncryptionRequired)},
+		{name: sqlDSNEncrypt, served: true, fallback: EncryptionEnabled, check: oneOf(EncryptionEnabled, EncryptionRequired)},
 		{name: spoolPath, served: true},
 		{name: spoolLocalPath, served: true},
 		{name: mode, fallback: "physical", check: oneOf("physical", "logical", "archive")},
@@ -451,7 +451,7 @@ func build(values map[string]string) (*Config, error) {
 		StanzaKey:      Secret(values[stanzaKey]),
 		AllowRestore:   values[allowRestore] == "true",
 		SQLPassword:    Secret(values[sqlPassword]),
-		SQLEncryption:  values[sqlEncryption],
+		SQLDSNEncrypt:  values[sqlDSNEncrypt],
 		SpoolPath:      values[spoolPath],
 		SpoolLocalPath: values[spoolLocalPath],
 		Mode:           values[mode],

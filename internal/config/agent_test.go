@@ -25,7 +25,7 @@ key-file = "/key"
 stanza-key = "` + key1 + `"
 sql-dsn = "backup@localhost"
 sql-password = "s3cret"
-sql-encryption = "required"
+sql-dsn-encrypt = "required"
 spool-path = "/spool"
 allow-restore = true
 [stanza.hr]
@@ -47,7 +47,7 @@ func TestLoadAgent(t *testing.T) {
 		Stanzas: map[string]*Config{
 			"sales": {
 				LogLevel: slog.LevelWarn, Stanza: "sales", StanzaKey: key1, AllowRestore: true,
-				SQLDSN: DSN{"backup", "localhost", 3050}, SQLPassword: "s3cret", SQLEncryption: EncryptionRequired,
+				SQLDSN: DSN{"backup", "localhost", 3050}, SQLPassword: "s3cret", SQLDSNEncrypt: EncryptionRequired,
 				SpoolPath: "/spool", SpoolLocalPath: "/spool",
 			},
 			"hr": {

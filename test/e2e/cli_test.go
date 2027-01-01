@@ -71,7 +71,7 @@ func TestHelp(t *testing.T) {
 	commands := []string{"backup", "restore", "list", "info", "verify", "status", "cancel", "delete", "expire", "stanza-create", "stanza-unlock", "agent", "version", "help"}
 	global := []string{
 		"-h, --help", "-C, --config", "-V, --log-level", "-N, --stanza",
-		"-D, --sql-dsn", "-W, --sql-password", "-Q, --sql-encryption", "-P, --spool-path",
+		"-D, --sql-dsn", "-W, --sql-password", "-Q, --sql-dsn-encrypt", "-P, --spool-path",
 		"-L, --spool-local-path", "-Z, --compress-type", "-X, --lock-path",
 		"-T, --repo-type", "-R, --repo-path", "-F, --repo-retention-full",
 		"-E, --repo-expire-auto", "-M, --mode", "-A, --data-path", "-B, --data-local-path",

@@ -251,7 +251,7 @@ A stanza doesn't have to be in the file, if flags and variables give all the set
 | `stanza` | `-N` | the name of the table | the stanza: a name for the Firebird server, of letters, digits, `.`, `_` and `-` | required |
 | `sql-dsn` | `-D` | `[stanza.NAME]` | the server, as `user@host[:port]` | required by the commands that use the server; port `3050` |
 | `sql-password` | `-W` | `[stanza.NAME]` | the password of the Firebird user | |
-| `sql-encryption` | `-Q` | `[stanza.NAME]` | whether to encrypt the [connections to the server](#encrypted-connections): `enabled`, if the server can, or `required` | `enabled` |
+| `sql-dsn-encrypt` | `-Q` | `[stanza.NAME]` | whether to encrypt the [connections to the server](#encrypted-connections): `enabled`, if the server can, or `required` | `enabled` |
 | `spool-path` | `-P` | `[stanza.NAME]` | the spool folder, as the Firebird server sees it | required by the commands that use it |
 | `spool-local-path` | `-L` | `[stanza.NAME]` | the spool folder, as FBVault sees it | `spool-path` |
 | `mode` | `-M` | `[stanza.NAME]` | how to make backups: `physical`, `logical` or `archive` (see [Backup](#backup)) | `physical` |
@@ -294,7 +294,7 @@ Give `sql-password`, `stanza-key` and `repo-s3-key-secret` as environment variab
 
 ### Encrypted connections
 
-FBVault encrypts its connections to the Firebird server if the server can, as it does by default. With `sql-encryption = "enabled"`, it also accepts a connection that is not encrypted: because the server has `WireCrypt = Disabled` in its `firebird.conf`, or because someone on the network interferes. If FBVault reaches the server over a network that you don't trust, set `required`: the commands then fail instead, before they send any request.
+FBVault encrypts its connections to the Firebird server if the server can, as it does by default. With `sql-dsn-encrypt = "enabled"`, it also accepts a connection that is not encrypted: because the server has `WireCrypt = Disabled` in its `firebird.conf`, or because someone on the network interferes. If FBVault reaches the server over a network that you don't trust, set `required`: the commands then fail instead, before they send any request.
 
 Even with `required`, someone who pretends to be the server can ask FBVault to log in with the old method `Legacy_Auth`, and get a weak hash of the password, from which it can be found. On such a network use an [agent](#agents), whose connection is always encrypted and authenticated, with `sql-dsn` on its own machine.
 
@@ -367,7 +367,7 @@ These are the settings of `agent`. Those of the table `[tls-agent]` are also fla
 
 Each setting of a stanza with an agent belongs on one of the two machines, and is an error on the other; only `stanza-key` is on both:
 
-- on the machine of the Firebird server, in the stanzas that the agent serves: `sql-dsn`, `sql-password`, `sql-encryption`, `spool-path`, `spool-local-path`, `data-path`, `data-local-path` and `allow-restore`
+- on the machine of the Firebird server, in the stanzas that the agent serves: `sql-dsn`, `sql-password`, `sql-dsn-encrypt`, `spool-path`, `spool-local-path`, `data-path`, `data-local-path` and `allow-restore`
 - on the machine of the repository: all the others, such as `mode`, `compress-type`, `lock-path` and those of the repository
 
 Without `allow-restore`, the machine of the repository can only make backups and read: the agent refuses a restore before anything is sent. With it, that machine can create databases wherever the Firebird server can write, though never over an existing one, so enable it only where you want this, or only when you need a restore. The agent logs each restore.

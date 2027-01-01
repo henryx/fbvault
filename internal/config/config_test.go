@@ -33,7 +33,7 @@ const full = `log-level = "warn"
 [stanza.fb01]
 sql-dsn = "backup@db.example.com:3051"
 sql-password = "file-password"
-sql-encryption = "required"
+sql-dsn-encrypt = "required"
 spool-path = "/file/spool"
 spool-local-path = "/file/local"
 mode = "archive"
@@ -57,7 +57,7 @@ func TestLoadFile(t *testing.T) {
 	assert.Equal(t, &Config{
 		LogLevel: slog.LevelWarn, Stanza: "fb01",
 		SQLDSN:      DSN{User: "backup", Host: "db.example.com", Port: 3051},
-		SQLPassword: "file-password", SQLEncryption: EncryptionRequired,
+		SQLPassword: "file-password", SQLDSNEncrypt: EncryptionRequired,
 		SpoolPath: "/file/spool", SpoolLocalPath: "/file/local",
 		Mode: "archive", DataPath: "/file/data", DataLocalPath: "/file/data",
 		CompressType: "gz", LockPath: "/file/lock",
@@ -74,7 +74,7 @@ func TestLoadDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &Config{
 		LogLevel: slog.LevelInfo, Stanza: "fb01", SQLDSN: DSN{User: "u", Host: "h", Port: 3050},
-		SQLEncryption: EncryptionEnabled,
+		SQLDSNEncrypt: EncryptionEnabled,
 		SpoolPath:     "/spool", SpoolLocalPath: "/spool", Mode: "physical", CompressType: "none",
 		RepoType: "local", RepoPath: "/var/lib/fbvault",
 	}, c)

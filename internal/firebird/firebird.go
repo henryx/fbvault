@@ -52,7 +52,7 @@ type Server struct {
 	encrypted bool
 }
 
-var errNotEncrypted = errors.New("the connection is not encrypted, and sql-encryption is required: check WireCrypt in the firebird.conf of the server")
+var errNotEncrypted = errors.New("the connection is not encrypted, and sql-dsn-encrypt is required: check WireCrypt in the firebird.conf of the server")
 
 // New returns the server at address, as host:port. With encrypted, it refuses a
 // connection that is not encrypted. It doesn't connect.
