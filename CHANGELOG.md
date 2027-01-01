@@ -7,6 +7,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
 ### Added
 
 - The setting `sql-dsn-encrypt`: with `required`, FBVault refuses a connection to the Firebird server that is not encrypted. The

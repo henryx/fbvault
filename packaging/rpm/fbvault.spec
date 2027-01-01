@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           fbvault
-Version:        0.4.1
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        Back up and restore Firebird databases
 
@@ -75,6 +75,18 @@ go test ./...
 %{_sysusersdir}/fbvault.conf
 
 %changelog
+* Fri Jan 01 2027 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.5.0-1
+- Keep the repository in a bucket of Amazon S3, or of a compatible server
+- Require encrypted connections to the Firebird server with the setting
+  sql-dsn-encrypt
+- Go on with verify after a backup that can't be read, and show it as
+  unreadable
+- Don't store an archive backup if someone else unlocks the database during
+  the copy
+- Don't fail for a stray file in the repository, or for the record of a job
+  made while the clock was ahead
+- Keep a new folder of the repository after a power loss
+
 * Wed Dec 30 2026 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.4.1-1
 - Keep the spool files that an agent is using when it cleans the folder
 - Don't report a stored backup as failed when only the record of its job

@@ -1,3 +1,18 @@
+fbvault (0.5.0-1) unstable; urgency=medium
+
+  * Keep the repository in a bucket of Amazon S3, or of a compatible server.
+  * Require encrypted connections to the Firebird server with the setting
+    sql-dsn-encrypt.
+  * Go on with verify after a backup that can't be read, and show it as
+    unreadable.
+  * Don't store an archive backup if someone else unlocks the database during
+    the copy.
+  * Don't fail for a stray file in the repository, or for the record of a job
+    made while the clock was ahead.
+  * Keep a new folder of the repository after a power loss.
+
+ -- Enrico Bianchi <enrico.bianchi@gmail.com>  Fri, 01 Jan 2027 23:41:37 +0100
+
 fbvault (0.4.1-1) unstable; urgency=medium
 
   * Keep the spool files that an agent is using when it cleans the folder.
