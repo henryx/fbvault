@@ -58,6 +58,7 @@ flowchart TD
     local --> firebird
     repo --> storage
     repo --> s3
+    repo -.-> sftp
     repo --> lock
     tests -.-> services
     withservices -.-> services
