@@ -90,9 +90,9 @@ func TestAgentRestore(t *testing.T) {
 		r := fbvaultEnv(t, noEnv(stanza, repo), "restore", "--db", database, "--set", backups[0].ID, "--target", target("refused"))
 		assert.Equal(t, 1, r.code)
 		assert.Contains(t, r.stderr, noRestores)
+		logs(t, no, "refused a restore")
 		assert.NotContains(t, no.log.String(), "/spool/clean")
 		assert.NotContains(t, no.log.String(), "/restore/receive")
-		assert.Contains(t, no.log.String(), "level=WARN")
 		assertNoFile(t, fb, target("refused"))
 	})
 }
