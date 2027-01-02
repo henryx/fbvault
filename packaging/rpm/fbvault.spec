@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           fbvault
-Version:        0.6.0
+Version:        0.6.1
 Release:        1%{?dist}
 Summary:        Back up and restore Firebird databases
 
@@ -76,6 +76,9 @@ go test ./...
 %{_sysusersdir}/fbvault.conf
 
 %changelog
+* Sat Jan 02 2027 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.6.1-1
+- Check in stanza-create that an S3 server can keep the lock of a stanza
+
 * Sat Jan 02 2027 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.6.0-1
 - Keep the repository on an SFTP server
 - Don't warn about cancel at the end of a successful command

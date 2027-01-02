@@ -1,3 +1,9 @@
+fbvault (0.6.1-1) unstable; urgency=medium
+
+  * Check in stanza-create that an S3 server can keep the lock of a stanza.
+
+ -- Enrico Bianchi <enrico.bianchi@gmail.com>  Sat, 02 Jan 2027 16:42:29 +0100
+
 fbvault (0.6.0-1) unstable; urgency=medium
 
   * Keep the repository on an SFTP server.

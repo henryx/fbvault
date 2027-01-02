@@ -7,6 +7,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2027-01-02
+
 ### Changed
 
 - With a repository on S3, `stanza-create` checks that the server supports the conditional requests that the lock of a stanza needs, and
