@@ -57,6 +57,7 @@ flowchart TD
     agent --> firebird
     agent --> storage
     local --> firebird
+    local --> lock
     repo --> storage
     repo --> s3
     repo --> sftp

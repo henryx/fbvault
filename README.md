@@ -345,6 +345,8 @@ In this example the server runs as `firebird` and FBVault as `backup`. If Firebi
 
 The spool folder needs room for the largest database, uncompressed. A restore also needs room for the other backups of the chain, which are uncompressed too.
 
+When a command is killed, its files stay in the spool folder until the next `backup` or `restore` of the stanza deletes them. Commands with different repositories can use the same stanza and the same spool folder at the same time: each has a small lock file there, `.fbvault-<stanza>-<token>.lock`, while it has other files, and the others don't delete those. On a network share without file locks this doesn't work, so give the stanzas different names, or use a spool folder for each.
+
 ### Agents
 
 An agent lets FBVault back up a Firebird server on another machine without a shared folder. The command `fbvault agent` runs on the machine of the Firebird server, while all the other commands run on the machine of the repository and contact it. The two machines authenticate each other with TLS certificates. Each stanza also has a key, the same on both machines, which you can make with `openssl rand -hex 32`.
@@ -414,7 +416,7 @@ It runs until Ctrl-C or `SIGTERM`, and then ends with exit code `0`. Since it re
 
 A command waits for the Firebird server as long as it would without an agent, but fails if the agent itself doesn't answer for 30 seconds. If the command is interrupted, or its machine disappears, the agent stops what it was doing for it. It deletes the files of a backup or a restore from its spool folder, and unlocks the database of an archive one. It does the same when it is told to stop, so give it time to end. If the agent is killed, the next `backup` or `restore` deletes the files, and the next `backup` of the database unlocks it, as happens with a [command that is killed](#archive-backups).
 
-Commands with different repositories can use the same stanza of an agent at the same time, because each repository has its own [lock](#concurrent-commands), and the agent deletes from the spool folder only files that it is not using. Without an agent this is not safe: if two repositories share a spool folder, give their stanzas different names.
+Commands with different repositories can use the same stanza of an agent at the same time, because each repository has its own [lock](#concurrent-commands), and the agent deletes from the spool folder only files that it is not using.
 
 The two machines must use the same version of the protocol between them, which is always the case with the same version of FBVault. Otherwise the command fails and says so.
 

@@ -12,6 +12,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 - An RPM package for Red Hat Enterprise Linux 10, and the distributions compatible with it, beside that for Fedora. It needs a processor
   of the level x86-64-v3, as RHEL 10 does.
 
+### Fixed
+
+- Without an agent, `backup` and `restore` no longer delete from the spool folder the files of a command that runs at the same time with
+  the same stanza and another repository, which then failed.
+
 ## [0.6.1] - 2027-01-02
 
 ### Changed

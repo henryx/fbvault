@@ -1,6 +1,7 @@
 package lock
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,4 +82,43 @@ func TestOwner(t *testing.T) {
 	owner, err = OwnerOf(path)
 	require.NoError(t, err)
 	assert.Zero(t, owner, "it is being written")
+}
+
+func TestCreate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.lock")
+	_, err := TakeOver(path)
+	require.ErrorIs(t, err, fs.ErrNotExist)
+
+	l, err := Create(path)
+	require.NoError(t, err)
+	_, err = TakeOver(path)
+	require.ErrorIs(t, err, ErrLocked)
+	_, err = Create(path)
+	require.ErrorIs(t, err, fs.ErrExist)
+
+	// As when the process is killed.
+	require.NoError(t, l.file.Close())
+	l, err = TakeOver(path)
+	require.NoError(t, err)
+	_, err = TakeOver(path)
+	require.ErrorIs(t, err, ErrLocked)
+	require.NoError(t, l.Remove())
+	assert.NoFileExists(t, path)
+}
+
+// Another process can take over a file between its creation and its lock.
+func TestRemovedMeanwhile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.lock")
+	l, err := Create(path)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(path))
+	_, err = checkPath(l.file, path)
+	require.ErrorIs(t, err, ErrLocked)
+
+	l, err = Create(path)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(path))
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	_, err = checkPath(l.file, path)
+	require.ErrorIs(t, err, ErrLocked)
 }
