@@ -44,18 +44,30 @@ func inBucket(cfg *config.Config) bool { return cfg.S3 != nil && cfg.LockPath ==
 
 // lockStanza locks a stanza for a command. If another one has the lock, the
 // error is lock.ErrLocked and says which. The context that it returns is done
-// also if the command loses the lock. The caller must call the function at the
-// end, and join its error.
-func lockStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, command string) (context.Context, func() error, error) {
+// also if the command loses the lock. The function is that of guard.
+func lockStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, command string) (context.Context, func(error) error, error) {
 	held, err := acquireStanza(ctx, logger, cfg, repository, command)
 	if err != nil {
 		return nil, nil, err
 	}
+	guarded, release := guard(ctx, held)
+	return guarded, release, nil
+}
+
+// guard returns a context for what a command does while it has a lock, and a
+// function that releases the lock. The caller must call it at the end, with the
+// error of the command, and return the error that it returns. If stanza-unlock
+// asked the command to stop, that is an error only if the command failed: it may
+// have ended its work before it noticed.
+func guard(ctx context.Context, held repo.Lock) (context.Context, func(error) error) {
 	guarded, cancel := held.Guard(ctx)
-	return guarded, func() error {
+	return guarded, func(err error) error {
+		if err != nil && errors.Is(context.Cause(guarded), repo.ErrStopped) {
+			err = errors.Join(err, repo.ErrStopped)
+		}
 		cancel()
-		return held.Release(ctx)
-	}, nil
+		return errors.Join(err, held.Release(ctx))
+	}
 }
 
 func acquireStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, repository *repo.Repo, command string) (repo.Lock, error) {

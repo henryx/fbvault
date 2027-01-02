@@ -33,7 +33,7 @@ func Backup(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Sou
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release()) }()
+	defer func() { err = release(err) }()
 
 	if err := requireStanza(ctx, cfg, repository); err != nil {
 		return err

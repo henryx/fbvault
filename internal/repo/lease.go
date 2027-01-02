@@ -239,9 +239,8 @@ func (l *lease) Guard(ctx context.Context) (context.Context, context.CancelFunc)
 func (l *lease) Release(ctx context.Context) error {
 	l.end()
 	<-l.ended
-	cause := l.lost()
-	if errors.Is(cause, ErrLostLock) {
-		return cause
+	if err := l.lost(); errors.Is(err, ErrLostLock) {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
 	defer cancel()
@@ -255,9 +254,9 @@ func (l *lease) Release(ctx context.Context) error {
 		}
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return errors.Join(cause, fmt.Errorf("release the lock, which expires in %s: %w", leaseTime, err))
+		return fmt.Errorf("release the lock, which expires in %s: %w", leaseTime, err)
 	}
-	return cause
+	return nil
 }
 
 func (s bucketStore) holder(ctx context.Context, path string) (lock.Owner, bool, error) {
