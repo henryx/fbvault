@@ -105,6 +105,15 @@ func (f *Firebird) make(extension string, do func(serverPath string) error) (fir
 	return &file{File: opened, remove: func() error { return f.spool.remove(name) }}, nil
 }
 
+// FreeSpace returns how many bytes are free in the spool folder for the user of
+// this process. It is not known on a file system that doesn't tell.
+func (f *Firebird) FreeSpace(ctx context.Context) (bytes int64, known bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return 0, false, fmt.Errorf("find the free space of the spool folder: %w", err)
+	}
+	return f.spool.freeSpace()
+}
+
 // Receive stores a backup in the spool folder, for Restore or, if it is
 // logical, for Import. write writes its data, and tells with an error if it is
 // not good. It returns the name of the backup there; Discard deletes it.

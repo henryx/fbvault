@@ -178,6 +178,17 @@ func (c *Client) AllowsRestores(ctx context.Context) error {
 	return c.call(ctx, http.MethodGet, allowedPath, &nothing)
 }
 
+// FreeSpace returns how many bytes are free in the spool folder of the agent. It
+// is not known if the agent can't tell, also because it is of an earlier version.
+func (c *Client) FreeSpace(ctx context.Context) (bytes int64, known bool, err error) {
+	var free freeSpace
+	err = c.call(ctx, http.MethodGet, freeSpacePath, &free)
+	if errors.Is(err, errUnknownRequest) {
+		return 0, false, nil
+	}
+	return free.Bytes, free.Known, err
+}
+
 // upload is the body of a request with data. The trailer has the digest at the
 // end of the data: before, only the HTTP client may use it.
 type upload struct {

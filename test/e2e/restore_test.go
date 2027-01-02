@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -265,5 +266,35 @@ func TestTwoRepositories(t *testing.T) {
 		require.Equal(t, 0, r.code, r.stderr)
 		assert.Contains(t, r.stderr, "deleting a file left in the spool folder")
 		cleanSpool(t, fb, stanza)
+	})
+}
+
+func TestRestoreWithoutRoom(t *testing.T) {
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		const stanza, database = "room01", "WithoutRoom"
+		createSharedDatabase(t, fb, database)
+		repo := t.TempDir()
+		direct := settings(fb, stanza, repo)
+		_, remoteEnv := remote(t, servedWithRestores(fb, stanza))
+		require.Equal(t, 0, fbvaultEnv(t, direct, "stanza-create").code)
+		r := fbvaultEnv(t, direct, "backup", "--db", database)
+		require.Equal(t, 0, r.code, r.stderr)
+
+		// The description says that the backup is larger than any disk.
+		file := filepath.Join(repo, "backup", stanza, database, list(t, direct)[0].ID, "backup.json")
+		data, err := os.ReadFile(file)
+		require.NoError(t, err)
+		larger := regexp.MustCompile(`"size": \d+`).ReplaceAll(data, []byte(`"size": 1152921504606846976`))
+		require.NotEqual(t, string(data), string(larger))
+		require.NoError(t, os.WriteFile(file, larger, 0o600))
+
+		target := fb.DataPath + "/without-room.fdb"
+		for name, env := range map[string][]string{"direct": direct, "agent": remoteEnv(stanza, repo)} {
+			r := fbvaultEnv(t, env, "restore", "--db", database, "--target", target)
+			assert.Equal(t, 1, r.code, name)
+			assert.Contains(t, r.stderr, "needs 1.0 EiB in the spool folder", name)
+			assertNoFile(t, fb, target)
+			cleanSpool(t, fb, stanza)
+		}
 	})
 }

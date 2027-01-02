@@ -343,7 +343,7 @@ sudo setfacl -m u:firebird:rwx,u:backup:rwx -m d:u:firebird:rwx,d:u:backup:rwx /
 
 In this example the server runs as `firebird` and FBVault as `backup`. If Firebird runs in a container, use the UID that it has there instead of the name. In the official image the user `firebird` has the UID `84`, but its server runs as root by default, and root needs no entry. You don't have to test the access yourself, as `stanza-create` checks it in both directions.
 
-The spool folder needs room for the largest database, uncompressed. A restore also needs room for the other backups of the chain, which are uncompressed too.
+The spool folder needs room for the largest database, uncompressed. A restore also needs room for the other backups of the chain, which are uncompressed too. `restore` checks this before it copies anything, and fails if there isn't enough. It doesn't check the room for the restored database, nor does `backup` check any, since the size of a backup isn't known in advance.
 
 When a command is killed, its files stay in the spool folder until the next `backup` or `restore` of the stanza deletes them. Commands with different repositories can use the same stanza and the same spool folder at the same time: each has a small lock file there, `.fbvault-<stanza>-<token>.lock`, while it has other files, and the others don't delete those. On a network share without file locks this doesn't work, so give the stanzas different names, or use a spool folder for each.
 

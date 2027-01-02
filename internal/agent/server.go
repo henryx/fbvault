@@ -48,6 +48,7 @@ type Firebird interface {
 	OpenDatabase(ctx context.Context, database firebird.Database) (firebird.File, error)
 	LockDatabase(ctx context.Context, database string) error
 	UnlockDatabase(ctx context.Context, database string) error
+	FreeSpace(ctx context.Context) (bytes int64, known bool, err error)
 	Receive(ctx context.Context, logical bool, write func(io.Writer) error) (name string, err error)
 	Header(ctx context.Context, name string) (firebird.BackupHeader, error)
 	Restore(ctx context.Context, database string, names ...string) error
@@ -198,6 +199,10 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST "+lockPath, s.lock)
 	mux.Handle("POST "+unlockPath, s.answer(s.unlock))
 	mux.Handle("GET "+allowedPath, s.ifAllowed(s.answer(func(Firebird, *http.Request) (any, error) { return nil, nil })))
+	mux.Handle("GET "+freeSpacePath, s.ifAllowed(s.answer(func(fb Firebird, r *http.Request) (any, error) {
+		free, known, err := fb.FreeSpace(r.Context())
+		return freeSpace{Bytes: free, Known: known}, err
+	})))
 	mux.Handle("POST "+receivePath, s.ifAllowed(http.HandlerFunc(s.receive)))
 	mux.Handle("GET "+receivedHeaderPath, s.ifAllowed(s.answer(s.receivedHeader)))
 	mux.Handle("POST "+restorePath, s.ifAllowed(s.answer(s.restore)))
