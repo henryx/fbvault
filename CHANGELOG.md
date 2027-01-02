@@ -11,6 +11,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 - An RPM package for Red Hat Enterprise Linux 10, and the distributions compatible with it, beside that for Fedora. It needs a processor
   of the level x86-64-v3, as RHEL 10 does.
+- `restore` checks that the spool folder has room for the backups that it copies there, before it starts, and says how much it needs and
+  how much is free. With an agent, both machines need this version: otherwise there is no check.
 
 ### Fixed
 

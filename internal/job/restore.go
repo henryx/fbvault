@@ -56,6 +56,9 @@ func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	}
 	logger.Info("restore started", "database", database, "id", last.ID, "target", target)
 
+	if err := checkRoom(ctx, fb, chain); err != nil {
+		return err
+	}
 	if err := t.step(ctx, "copying the backup to the spool folder"); err != nil {
 		return err
 	}
@@ -90,6 +93,25 @@ func restore(ctx context.Context, t *tracker, cfg *config.Config, repository *re
 	}
 	logger.Info("restore completed", "database", database, "id", last.ID, "target", target)
 	t.result = last.ID
+	return nil
+}
+
+// checkRoom checks that the spool folder has room for a chain of backups, which
+// are there uncompressed and all together. Copying them for nothing can take
+// long.
+func checkRoom(ctx context.Context, spool Room, chain []repo.Backup) error {
+	free, known, err := spool.FreeSpace(ctx)
+	if err != nil {
+		return err
+	}
+	var needed int64
+	for _, b := range chain {
+		needed += b.Size
+	}
+	if known && free < needed {
+		return fmt.Errorf("the restore needs %s in the spool folder (spool-local-path), for the backup and those it is based on, uncompressed, and only %s are free",
+			repo.FormatSize(needed), repo.FormatSize(free))
+	}
 	return nil
 }
 

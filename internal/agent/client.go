@@ -296,6 +296,9 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*
 	return response, nil
 }
 
+// errUnknownRequest is the answer of an agent of an earlier version.
+var errUnknownRequest = errors.New("it doesn't know this request: use the same version of FBVault on both machines")
+
 // checkAnswer returns the error of an answer that is not a success.
 func checkAnswer(response *http.Response) error {
 	// First: the rest may mean something else in another version.
@@ -307,6 +310,9 @@ func checkAnswer(response *http.Response) error {
 	}
 	var failed failure
 	err := json.NewDecoder(io.LimitReader(response.Body, maxFailure)).Decode(&failed)
+	if response.StatusCode == http.StatusNotFound && failed.Error == "" {
+		return errUnknownRequest
+	}
 	if err != nil || failed.Error == "" {
 		return fmt.Errorf("it answered %s", response.Status)
 	}

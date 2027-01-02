@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -86,6 +87,60 @@ func testRestore(t *testing.T) {
 	require.ErrorIs(t, run("", ""), storage.ErrChecksum)
 	assert.Empty(t, server.target)
 }
+
+func TestRestoreWithoutRoom(t *testing.T) {
+	cfg := backupConfig(t)
+	logger := slog.New(slog.DiscardHandler)
+	require.NoError(t, Backup(t.Context(), logger, cfg, onThisHost(cfg, fakeServer{backup: fakeBackup(guid1)}), "Sales", repo.Full))
+	b := stored(t, cfg)[0]
+	file := filepath.Join(cfg.RepoPath, "backup", "fb01", "Sales", b.ID, "backup.json")
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	size := []byte(`"size": ` + strconv.FormatInt(b.Size, 10))
+	require.Contains(t, string(data), string(size))
+	require.NoError(t, os.WriteFile(file, bytes.Replace(data, size, []byte(`"size": 1152921504606846976`), 1), 0o600))
+	// It must not be read.
+	require.NoError(t, os.Remove(repo.New(cfg.RepoPath).DataPath("fb01", b)))
+
+	server := &restoreServer{}
+	err = Restore(t.Context(), logger, cfg, onThisHost(cfg, server), "Sales", "", "")
+	require.ErrorContains(t, err, "needs 1.0 EiB in the spool folder")
+	assert.Empty(t, server.target)
+	assert.Equal(t, repo.Failed, lastJob(t, cfg).State)
+}
+
+func TestCheckRoom(t *testing.T) {
+	chain := []repo.Backup{{File: storage.File{Size: 3 << 20}}, {File: storage.File{Size: 1 << 20}}}
+	failed := errors.New("failed")
+	for _, tt := range []struct {
+		name string
+		room room
+		want string // the error; empty: none
+	}{
+		{"enough", room{free: 4 << 20, known: true}, ""},
+		{"not enough", room{free: 4<<20 - 1, known: true}, "needs 4.0 MiB in the spool folder"},
+		{"none", room{known: true}, "only 0 B"},
+		{"unknown", room{}, ""},
+		{"error", room{err: failed}, "failed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkRoom(t.Context(), tt.room, chain)
+			if tt.want == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tt.want)
+			}
+		})
+	}
+}
+
+type room struct {
+	free  int64
+	known bool
+	err   error
+}
+
+func (r room) FreeSpace(context.Context) (int64, bool, error) { return r.free, r.known, r.err }
 
 // FBVault 0.1.0 stored them.
 func TestRestoreIncomplete(t *testing.T) {

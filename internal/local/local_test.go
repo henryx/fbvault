@@ -174,6 +174,17 @@ func TestCleanOfAnotherProcess(t *testing.T) {
 	assertEmpty(t, server.local)
 }
 
+func TestFreeSpace(t *testing.T) {
+	fb, server := newFirebird(t)
+	free, known, err := fb.FreeSpace(t.Context())
+	require.NoError(t, err)
+	assert.True(t, known)
+	assert.Positive(t, free)
+	require.NoError(t, os.Remove(server.local))
+	_, _, err = fb.FreeSpace(t.Context())
+	require.ErrorContains(t, err, "spool-local-path")
+}
+
 func TestCleanCannotDelete(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root can delete it")

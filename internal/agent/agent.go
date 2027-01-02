@@ -52,6 +52,8 @@ const (
 
 	// The requests of a restore, which the agent refuses without allow-restore.
 	allowedPath = "/restore/allowed" // nothing
+	// A freeSpace. The agents up to 0.6.1 don't know it.
+	freeSpacePath = "/restore/space"
 	// The body is a backup, as data with a digest in the trailer. The answer is
 	// its name, a string, and ends when the client discards the backup. If the
 	// request ends before, the agent deletes it.
@@ -66,6 +68,12 @@ const (
 	levelParameter    = "level"
 	compressParameter = "compress"
 )
+
+// freeSpace is the free space of the spool folder.
+type freeSpace struct {
+	Bytes int64 `json:"bytes"`
+	Known bool  `json:"known"`
+}
 
 // restoreRequest asks to restore a database from backups that the agent has
 // received, the full one first.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math/rand/v2"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,8 @@ type spooled struct {
 	files    map[string]string
 	limit    int      // of a file; 0 for none
 	restored []string // the database and the data of the files
+	free     int64    // 0: unknown
+	freeErr  error
 }
 
 type limited struct {
@@ -128,6 +131,49 @@ func TestRestoreRequests(t *testing.T) {
 			require.Eventually(t, func() bool { return fb.count() == 0 }, 10*time.Second, time.Millisecond)
 		})
 	}
+}
+
+func (s *spooled) FreeSpace(context.Context) (int64, bool, error) {
+	return s.free, s.free > 0, s.freeErr
+}
+
+func TestFreeSpace(t *testing.T) {
+	fb := &spooled{free: 1 << 40}
+	client, _ := connected(t, fb)
+	check := func(want int64, wantKnown bool) {
+		t.Helper()
+		free, known, err := client.FreeSpace(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, want, free)
+		assert.Equal(t, wantKnown, known)
+	}
+	check(1<<40, true)
+	fb.free = 0
+	check(0, false)
+	fb.freeErr = errors.New("no folder")
+	_, _, err := client.FreeSpace(t.Context())
+	require.ErrorContains(t, err, "no folder")
+	client.stanza = "locked"
+	_, _, err = client.FreeSpace(t.Context())
+	require.ErrorContains(t, err, "allow-restore = true")
+}
+
+// otherPath sends the requests to a path that the agent doesn't know.
+type otherPath struct{ http.RoundTripper }
+
+func (o otherPath) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Path = "/nosuch"
+	return o.RoundTripper.RoundTrip(r)
+}
+
+// An agent of an earlier version doesn't know the request.
+func TestFreeSpaceOfOldAgent(t *testing.T) {
+	client, _ := connected(t, &spooled{free: 1 << 40})
+	client.http.Transport = otherPath{client.http.Transport}
+	_, known, err := client.FreeSpace(t.Context())
+	require.NoError(t, err)
+	assert.False(t, known)
 }
 
 func TestRestoreRefusals(t *testing.T) {

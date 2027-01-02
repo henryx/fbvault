@@ -9,11 +9,13 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
@@ -142,6 +144,34 @@ func (s spool) delete(name string) error {
 		return fmt.Errorf("delete from the spool folder (spool-local-path): %w", err)
 	}
 	return nil
+}
+
+// freeSpace returns how many bytes are free. They are not known if the file
+// system doesn't tell its size, as some on a network.
+func (s spool) freeSpace() (bytes int64, known bool, err error) {
+	var stat syscall.Statfs_t
+	for {
+		if err = syscall.Statfs(s.local, &stat); !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if errors.Is(err, errors.ErrUnsupported) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("find the free space of the spool folder (spool-local-path): %w", err)
+	}
+	block := stat.Frsize
+	if block <= 0 {
+		block = stat.Bsize
+	}
+	if stat.Blocks == 0 || block <= 0 {
+		return 0, false, nil
+	}
+	if stat.Bavail > uint64(math.MaxInt64/block) { //nolint:gosec // it is positive
+		return math.MaxInt64, true, nil
+	}
+	return int64(stat.Bavail) * block, true, nil //nolint:gosec // checked above
 }
 
 // readError returns the error of reading what, a file that the server wrote. The

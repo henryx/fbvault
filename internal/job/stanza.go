@@ -29,6 +29,8 @@ type Firebird interface {
 	Checker
 	Source
 
+	Room
+
 	// Receive stores a backup whose data write writes, and returns a name for
 	// the methods below. If write fails, it stores nothing.
 	Receive(ctx context.Context, logical bool, write func(io.Writer) error) (name string, err error)
@@ -38,6 +40,13 @@ type Firebird interface {
 	Restore(ctx context.Context, database string, names ...string) error
 	Import(ctx context.Context, database, name string) error
 	Discard(ctx context.Context, name string) error
+}
+
+// Room is what a restore needs to know of the spool folder before it copies the
+// backups there.
+type Room interface {
+	// FreeSpace returns how many bytes are free, if it is known.
+	FreeSpace(ctx context.Context) (bytes int64, known bool, err error)
 }
 
 // Source is what Backup needs of the Firebird side of a stanza. If a file is
