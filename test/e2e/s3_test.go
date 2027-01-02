@@ -211,10 +211,9 @@ func interruptServerRepository(t *testing.T, fb *services.Firebird, stanza, data
 	assert.Len(t, list(t, env), 1)
 }
 
-// cutDownloads returns the URL of a proxy of the S3 server, which closes the
-// connection in the middle of the data of the backup with an ID, each time. With
-// resumable, a new request for the rest brings some of it.
-func cutDownloads(t *testing.T, id string, resumable bool) string {
+// changeAnswers returns the URL of a proxy of the S3 server that changes its
+// answers.
+func changeAnswers(t *testing.T, change func(r *http.Response)) string {
 	t.Helper()
 	silo, err := servers.Silo(t.Context())
 	require.NoError(t, err)
@@ -231,21 +230,68 @@ func cutDownloads(t *testing.T, id string, resumable bool) string {
 		},
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}},
 		ModifyResponse: func(r *http.Response) error {
-			if strings.Contains(r.Request.URL.Path, "/"+id+"/database.") {
-				length := (r.ContentLength + 1) / 2
-				if r.Request.Header.Get("Range") != "" && !resumable {
-					length = 0
-				}
-				r.Body = struct {
-					io.Reader
-					io.Closer
-				}{io.LimitReader(r.Body, length), r.Body}
-			}
+			change(r)
 			return nil
 		},
 	})
 	t.Cleanup(proxy.Close)
 	return proxy.URL
+}
+
+// cutDownloads returns the URL of a proxy of the S3 server, which closes the
+// connection in the middle of the data of the backup with an ID, each time. With
+// resumable, a new request for the rest brings some of it.
+func cutDownloads(t *testing.T, id string, resumable bool) string {
+	t.Helper()
+	return changeAnswers(t, func(r *http.Response) {
+		if strings.Contains(r.Request.URL.Path, "/"+id+"/database.") {
+			length := (r.ContentLength + 1) / 2
+			if r.Request.Header.Get("Range") != "" && !resumable {
+				length = 0
+			}
+			r.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.LimitReader(r.Body, length), r.Body}
+		}
+	})
+}
+
+func TestS3WithoutConditions(t *testing.T) {
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		env := append(settings(fb, "s304", ""), s3Settings(t)...)
+		conditional := func(r *http.Response) bool {
+			return r.Request.Header.Get("If-Match") != "" || r.Request.Header.Get("If-None-Match") != ""
+		}
+		through := func(change func(r *http.Response)) []string {
+			return append(env[:len(env):len(env)], "FBVAULT_REPO_S3_ENDPOINT="+changeAnswers(t, change))
+		}
+		// As if the server had done what it refused.
+		ignores := through(func(r *http.Response) {
+			if conditional(r) && r.StatusCode == http.StatusPreconditionFailed {
+				r.StatusCode = http.StatusOK
+			}
+		})
+		refuses := through(func(r *http.Response) {
+			if conditional(r) {
+				r.StatusCode = http.StatusNotImplemented
+			}
+		})
+		for _, tt := range []struct {
+			env  []string
+			want string
+		}{{ignores, "ignores If-None-Match"}, {refuses, "refuses If-None-Match"}} {
+			r := fbvaultEnv(t, tt.env, "stanza-create")
+			assert.Equal(t, 1, r.code)
+			assert.Contains(t, r.stderr, tt.want)
+			assert.Contains(t, r.stderr, "lock-path")
+			r = fbvaultEnv(t, env, "list")
+			assert.Equal(t, 1, r.code)
+			assert.Contains(t, r.stderr, "stanza-create", "there is no stanza")
+		}
+		r := fbvaultEnv(t, refuses, "--lock-path", t.TempDir(), "stanza-create")
+		assert.Equal(t, 0, r.code, r.stderr)
+	})
 }
 
 func TestS3VerifyInterrupted(t *testing.T) {

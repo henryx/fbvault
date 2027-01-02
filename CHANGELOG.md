@@ -7,6 +7,12 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- With a repository on S3, `stanza-create` checks that the server supports the conditional requests that the lock of a stanza needs, and
+  fails if it doesn't. Before, a server that ignores them let two commands work on the same stanza at the same time. Run
+  `stanza-create` again to check the server of a stanza that exists. With `lock-path` there is no check.
+
 ## [0.6.0] - 2027-01-02
 
 ### Added

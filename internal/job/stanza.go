@@ -3,11 +3,14 @@ package job
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
+	"fbvault/internal/repo"
 )
 
 // Checker is what CreateStanza needs of the Firebird side of a stanza.
@@ -63,8 +66,9 @@ type Unlocker interface {
 	UnlockDatabase(ctx context.Context, database string) error
 }
 
-// CreateStanza checks the server and the spool folder of a stanza, then creates
-// its folders in the repository. If they exist it keeps the backups they have.
+// CreateStanza checks the server and the spool folder of a stanza, and that the
+// repository can keep its lock, then creates its folders in the repository. If
+// they exist it keeps the backups they have.
 func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Checker) (err error) {
 	repository, err := openRepository(cfg)
 	if err != nil {
@@ -73,6 +77,15 @@ func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, 
 	if !onServer(cfg) && cfg.LockPath == "" {
 		// The lock would create it too, but without a sync.
 		if err := repository.CreateLockFolder(ctx); err != nil {
+			return err
+		}
+	}
+	if lockOnServer(cfg) {
+		err := repository.CheckLock(ctx)
+		if errors.Is(err, repo.ErrNoConditions) {
+			err = fmt.Errorf("%w; with lock-path the lock is a local file instead, which protects only from the commands that use the same folder", err)
+		}
+		if err != nil {
 			return err
 		}
 	}

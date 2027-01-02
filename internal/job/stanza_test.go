@@ -3,9 +3,14 @@ package job
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +21,7 @@ import (
 	"fbvault/internal/local"
 	"fbvault/internal/lock"
 	"fbvault/internal/repo"
+	"fbvault/internal/s3"
 )
 
 // onThisHost returns the Firebird side of a stanza with a fake server and the
@@ -144,4 +150,60 @@ func TestCreateStanzaSyncsRepository(t *testing.T) {
 	require.NoError(t, os.Chmod(parent, 0o700)) //nolint:gosec // a folder
 	require.ErrorContains(t, err, "sync")
 	require.NoError(t, create())
+}
+
+// serveWithoutConditions serves a bucket on an S3 server that ignores the
+// conditions of the requests. keys returns those of its objects.
+func serveWithoutConditions(t *testing.T) (settings *config.S3, keys func() []string) {
+	t.Helper()
+	var mu sync.Mutex // protects objects and writes
+	objects, writes := make(map[string][]byte), 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case http.MethodPut:
+			data, err := io.ReadAll(r.Body)
+			assert.NoError(t, err)
+			writes++
+			objects[r.URL.Path] = data
+			w.Header().Set("ETag", strconv.Itoa(writes))
+		case http.MethodDelete:
+			delete(objects, r.URL.Path)
+		default:
+			data, ok := objects[r.URL.Path]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+			}
+			_, _ = w.Write(data)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return &config.S3{Endpoint: server.URL, Region: "r", Bucket: "b", URIStyle: s3.PathStyle, Key: "k", KeySecret: "s", VerifyTLS: true}, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		var all []string
+		for key := range objects {
+			all = append(all, key)
+		}
+		return all
+	}
+}
+
+func TestCreateStanzaWithoutConditions(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.RepoPath = "/"
+	var keys func() []string
+	cfg.S3, keys = serveWithoutConditions(t)
+	create := func() error {
+		return CreateStanza(t.Context(), slog.New(slog.DiscardHandler), cfg, onThisHost(cfg, fakeServer{restore: copyBackup}))
+	}
+	err := create()
+	require.ErrorIs(t, err, repo.ErrNoConditions)
+	require.ErrorContains(t, err, "lock-path")
+	assert.Empty(t, keys(), "no stanza")
+
+	cfg.LockPath = t.TempDir()
+	require.NoError(t, create(), "the lock is not in the bucket")
+	assert.Equal(t, []string{"/b/backup/fb01/.folder"}, keys())
 }
