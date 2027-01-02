@@ -142,6 +142,10 @@ Print the backups it would delete, and delete nothing.
 .SS stanza\-create
 Check the server and the spool folder, and create the stanza in the repository.
 Run it once, before the first backup.
+With a repository on S3 it also checks that the server supports the conditional
+requests that the lock needs, unless
+.B \-\-lock\-path
+is set: run it again after a change of server.
 .SS stanza\-unlock
 Free a stanza that a stuck command keeps locked, and unlock the databases that a
 killed archive backup left locked.
