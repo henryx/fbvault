@@ -7,6 +7,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- With a repository on S3, a command that ends its work before it notices that `stanza-unlock --force` asked it to stop no longer
+  fails: a backup was stored, but the exit code was `1`.
+
 ## [0.5.1] - 2027-01-02
 
 ### Fixed

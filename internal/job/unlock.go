@@ -51,9 +51,8 @@ func Unlock(ctx context.Context, logger *slog.Logger, cfg *config.Config, fb Unl
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, held.Release(ctx)) }()
-	ctx, cancel := held.Guard(ctx)
-	defer cancel()
+	ctx, release := guard(ctx, held)
+	defer func() { err = release(err) }()
 
 	if err := repository.ForgetRunning(ctx, cfg.Stanza); err != nil {
 		return err

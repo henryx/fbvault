@@ -2,7 +2,6 @@ package job
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -24,7 +23,7 @@ func Delete(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release()) }()
+	defer func() { err = release(err) }()
 
 	backups, err := readBackups(ctx, cfg, database)
 	damaged := repo.DamagedIn(err)
@@ -65,7 +64,7 @@ func Expire(ctx context.Context, logger *slog.Logger, cfg *config.Config, databa
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release()) }()
+	defer func() { err = release(err) }()
 	return expire(ctx, logger, cfg, repository, database)
 }
 

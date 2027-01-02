@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -99,10 +100,26 @@ func TestS3(t *testing.T) {
 	})
 }
 
-// startS3Backup starts a backup, and waits until it writes to the bucket.
+// slowS3 returns the variable to reach the S3 server through a slow proxy: a
+// backup of a database of fill, not compressed, then takes some seconds, while a
+// request for the lock is still fast.
+func slowS3(t *testing.T) string {
+	t.Helper()
+	silo, err := servers.Silo(t.Context())
+	require.NoError(t, err)
+	endpoint, err := url.Parse(silo.Endpoint)
+	require.NoError(t, err)
+	p := startProxy(t, endpoint.Host)
+	p.setSlow(true)
+	endpoint.Host = net.JoinHostPort(endpoint.Hostname(), portOf(t, p.address))
+	return "FBVAULT_REPO_S3_ENDPOINT=" + endpoint.String()
+}
+
+// startS3Backup starts a backup through slowS3, and waits until it writes to
+// the bucket.
 func startS3Backup(t *testing.T, env []string, database string) (*exec.Cmd, *log) {
 	t.Helper()
-	cmd := command(t, env, "-M", "archive", "-Z", "gz", "backup", "--db", database)
+	cmd := command(t, append(env[:len(env):len(env)], slowS3(t)), "-M", "archive", "-Z", "none", "backup", "--db", database)
 	stderr := &log{}
 	cmd.Stderr = stderr
 	require.NoError(t, cmd.Start())

@@ -493,7 +493,7 @@ func TestLease(t *testing.T) {
 		time.Sleep(time.Hour)
 		_, err = r.AcquireLock(t.Context(), "fb01", two)
 		require.ErrorIs(t, err, lock.ErrLocked, "it is cleaning up")
-		require.ErrorIs(t, held.Release(t.Context()), ErrStopped)
+		require.NoError(t, held.Release(t.Context()), "it still had the lock")
 		assert.Empty(t, b.keys())
 		token, err = r.AskToStop(t.Context(), "fb01")
 		require.NoError(t, err)

@@ -3,7 +3,6 @@ package job
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 
@@ -81,7 +80,7 @@ func CreateStanza(ctx context.Context, logger *slog.Logger, cfg *config.Config, 
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release()) }()
+	defer func() { err = release(err) }()
 
 	version, err := fb.Version(ctx)
 	if err != nil {
