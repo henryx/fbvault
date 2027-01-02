@@ -3,9 +3,12 @@
 package e2e
 
 import (
+	"crypto/rand"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,5 +38,32 @@ func TestServicesSpool(t *testing.T) {
 		require.NoError(t, err, "the tests can't read the server's file")
 		assert.NotEmpty(t, data)
 		require.NoError(t, os.Remove(local))
+	})
+}
+
+// Firebird 4 can read databases.conf while an alias is being added, and not see
+// it until the next change: the file must be replaced, not changed.
+func TestServicesAliases(t *testing.T) {
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		// A second name of the file as it is now.
+		const before = "/opt/firebird/databases.conf.before"
+		out, err := fb.Exec(t.Context(), "ln", "-f", "/opt/firebird/databases.conf", before)
+		require.NoError(t, err, out)
+
+		prefix := "ServicesAlias" + rand.Text() // another with -count
+		// They end with the databases.
+		var all sync.WaitGroup
+		for i := range 8 {
+			all.Go(func() {
+				// It fails if the server doesn't know the alias.
+				_, err := fb.CreateDatabase(t.Context(), prefix+strconv.Itoa(i))
+				assert.NoError(t, err)
+			})
+		}
+		all.Wait()
+
+		out, err = fb.Exec(t.Context(), "cat", before)
+		require.NoError(t, err, out)
+		assert.NotContains(t, out, prefix)
 	})
 }

@@ -174,20 +174,27 @@ func (f *Firebird) CreateSharedDatabase(ctx context.Context, alias string) (stri
 func (f *Firebird) createDatabase(ctx context.Context, alias, folder string) (string, error) {
 	path := folder + alias + ".fdb"
 	// Firebird 4 reads databases.conf again only if its time has changed, in
-	// whole seconds: each change must move it, even two in the same second.
+	// whole seconds: each change must move it, even two in the same second. The
+	// file is replaced in one step, as one that is changed can have its new time
+	// before its new content, and the server would not read it again.
 	const script = `set -e
 echo "create database 'localhost:$2' user '$3' password '$4'; create table t (i integer); commit;" |
 	/opt/firebird/bin/isql -q -b
 conf=/opt/firebird/databases.conf
 old=$(stat -c %Y $conf)
 now=$(date +%s)
-printf '\n%s = %s\n' "$1" "$2" >> $conf
-touch -d "@$((now > old ? now : old + 1))" $conf`
+cp -p $conf $conf.new
+printf '\n%s = %s\n' "$1" "$2" >> $conf.new
+touch -d "@$((now > old ? now : old + 1))" $conf.new
+mv $conf.new $conf`
 	f.aliases.Lock()
-	defer f.aliases.Unlock()
 	out, err := f.Exec(ctx, "sh", "-c", script, "sh", alias, path, f.User, f.Password)
+	f.aliases.Unlock()
 	if err != nil {
 		return "", fmt.Errorf("create the database %s: %w: %s", alias, err, out)
+	}
+	if _, err := f.SQL(ctx, alias, "select count(*) from t;"); err != nil {
+		return "", fmt.Errorf("the server doesn't know the new alias %s: %w", alias, err)
 	}
 	return path, nil
 }
