@@ -30,14 +30,17 @@ To build FBVault from source, run `make build`, which needs the version of Go na
 
 ### RPM and deb packages
 
-The Releases page also has a package for Fedora and one for Debian. Download the one you need together with `SHA256SUMS`, check it as above, and install it:
+The Releases page also has RPM packages for Red Hat Enterprise Linux (RHEL) 10 and for Fedora, and a deb package for Debian. Download the one you need together with `SHA256SUMS`, check it as above, and install it:
 
 ```sh
-$ sudo dnf install ./fbvault-*.rpm     # Fedora
-$ sudo apt install ./fbvault_*.deb     # Debian
+$ sudo dnf install ./fbvault-*.el10.x86_64.rpm   # RHEL
+$ sudo dnf install ./fbvault-*.fc45.x86_64.rpm   # Fedora
+$ sudo apt install ./fbvault_*.deb               # Debian
 ```
 
 Besides `fbvault` itself, each package installs its man page (`man fbvault`), this README, the changelog and the licences. It also creates an empty folder, `/etc/fbvault`, for the [configuration file](#configuration); a file that you put there stays when you remove the package. The packages are not signed. `dnf` and `apt` install them anyway, while plain `rpm -i` on Fedora needs `--nosignature`.
+
+The package for RHEL 10 also suits the distributions compatible with it, such as AlmaLinux and Rocky Linux. Like RHEL 10 itself, it needs a processor of the level x86-64-v3, which most of those made since 2013 have. On a host in FIPS mode it uses the certified cryptography of the Go of Red Hat.
 
 Both packages include a systemd service for the [agent](#agents), called `fbvault-agent`, and create the system user `fbvault` that it runs as. The service is neither enabled nor started, because it needs some preparation on the machine of the Firebird server. Write `/etc/fbvault/fbvault.toml`, copy the [certificates](#certificates) to `/etc/fbvault/tls`, and give the user access to them and to the [spool folder](#spool-folder). Then you can start it:
 
@@ -54,7 +57,7 @@ Whenever you change the configuration file or the certificates, run `sudo system
 
 systemd starts the service again after a crash, but not if its configuration is wrong. When it is told to stop, it has 10 minutes to do so, since it may have to unlock a database first. The service can't write to `/usr`, `/boot` and `/etc`, and can't use a port below 1024. It also has a `/tmp` of its own, so the spool folder can't be there. Updating the package restarts the agent if it is running, which interrupts its backups and restores. Removing the package stops the agent, but keeps the user and the configuration.
 
-You can also build the packages from source with `make rpm` or `make deb`, which write them to `dist/packages`. This takes Go and either `docker` or `podman`: the build runs in a container of the distribution, so you don't have to install its packaging tools. It packages the last commit, without uncommitted changes, unless you choose another one with `PKG_REF=<commit or tag>`. The version of a package built between two releases includes the number of commits and the hash, as in `0.2.0^3.gabc1234` for Fedora or `0.2.0+git3.gabc1234` for Debian, so that the next release replaces it.
+You can also build the packages from source with `make rpm` or `make deb`, which write them to `dist/packages`. This takes Go and either `docker` or `podman`: the build runs in a container of the distribution, so you don't have to install its packaging tools. It packages the last commit, without uncommitted changes, unless you choose another one with `PKG_REF=<commit or tag>`. The version of a package built between two releases includes the number of commits and the hash, as in `0.2.0^3.gabc1234` for RHEL and Fedora or `0.2.0+git3.gabc1234` for Debian, so that the next release replaces it.
 
 Since Debian doesn't have all the Go modules that FBVault is built with, the source package bundles them. This is why the packages build without network access, and why they declare the licences of the modules.
 

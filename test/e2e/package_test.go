@@ -31,18 +31,8 @@ type distribution struct {
 }
 
 var (
-	fedora = distribution{
-		image:   "docker.io/library/fedora:45",
-		folder:  "TEST_RPM_DIR",
-		pattern: "fbvault-*.x86_64.rpm",
-		install: "dnf -q -y install",
-		again:   "dnf -q -y reinstall",
-		systemd: "dnf -q -y install systemd openssl acl util-linux",
-		remove:  "dnf -q -y remove fbvault",
-		list:    "rpm -ql fbvault",
-		doc:     "/usr/share/doc/fbvault/README.md /usr/share/doc/fbvault/CHANGELOG.md /usr/share/licenses/fbvault/LICENSE /usr/share/licenses/fbvault/vendor/github.com/nakagami/firebirdsql/LICENSE",
-		compare: `test "$(rpm --eval "%{lua: print(rpm.vercmp('$1', '$2'))}")" = -1`,
-	}
+	rhel   = rpmDistribution("registry.access.redhat.com/ubi10/ubi:latest", "el10")
+	fedora = rpmDistribution("docker.io/library/fedora:45", "fc45")
 	debian = distribution{
 		image:   "docker.io/library/debian:13",
 		folder:  "TEST_DEB_DIR",
@@ -59,7 +49,24 @@ var (
 	}
 )
 
-// packageFile returns the package under test, the only one in its folder.
+// rpmDistribution returns how to test the RPM package of a distribution, whose
+// release ends with a tag.
+func rpmDistribution(image, release string) distribution {
+	return distribution{
+		image:   image,
+		folder:  "TEST_RPM_DIR",
+		pattern: "fbvault-*." + release + ".x86_64.rpm",
+		install: "dnf -q -y install",
+		again:   "dnf -q -y reinstall",
+		systemd: "dnf -q -y install systemd openssl acl util-linux",
+		remove:  "dnf -q -y remove fbvault",
+		list:    "rpm -ql fbvault",
+		doc:     "/usr/share/doc/fbvault/README.md /usr/share/doc/fbvault/CHANGELOG.md /usr/share/licenses/fbvault/LICENSE /usr/share/licenses/fbvault/vendor/github.com/nakagami/firebirdsql/LICENSE",
+		compare: `test "$(rpm --eval "%{lua: print(rpm.vercmp('$1', '$2'))}")" = -1`,
+	}
+}
+
+// packageFile returns the package under test, the only one of its distribution.
 // Without a folder the test is skipped.
 func (d distribution) packageFile(t *testing.T) string {
 	t.Helper()
@@ -133,12 +140,14 @@ func TestPackageVersions(t *testing.T) {
 		rpm, deb := packageVersions(t, describe)
 		rpms, debs = append(rpms, rpm), append(debs, deb)
 	}
-	t.Run("rpm", func(t *testing.T) { fedora.testVersions(t, rpms) })
+	t.Run("rpm-rhel", func(t *testing.T) { rhel.testVersions(t, rpms) })
+	t.Run("rpm-fedora", func(t *testing.T) { fedora.testVersions(t, rpms) })
 	t.Run("deb", func(t *testing.T) { debian.testVersions(t, debs) })
 }
 
 func TestPackageInstall(t *testing.T) {
-	t.Run("rpm", fedora.testInstall)
+	t.Run("rpm-rhel", rhel.testInstall)
+	t.Run("rpm-fedora", fedora.testInstall)
 	t.Run("deb", debian.testInstall)
 }
 
@@ -239,6 +248,7 @@ func (d distribution) testService(t *testing.T) {
 }
 
 func TestPackageService(t *testing.T) {
-	t.Run("rpm", fedora.testService)
+	t.Run("rpm-rhel", rhel.testService)
+	t.Run("rpm-fedora", fedora.testService)
 	t.Run("deb", debian.testService)
 }

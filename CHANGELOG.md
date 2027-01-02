@@ -7,6 +7,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- An RPM package for Red Hat Enterprise Linux 10, and the distributions compatible with it, beside that for Fedora. It needs a processor
+  of the level x86-64-v3, as RHEL 10 does.
+
 ## [0.6.1] - 2027-01-02
 
 ### Changed
