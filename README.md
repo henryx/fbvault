@@ -65,8 +65,8 @@ The image of each version is `quay.io/kubebird/fbvault:<version>`, and `latest` 
 The image is based on [distroless](https://github.com/GoogleContainerTools/distroless) `static:nonroot` and holds only the `fbvault` binary. There is no shell, and the user is `nonroot`, with UID and GID `65532`. Since the entry point is `fbvault`, the command and its flags simply follow the name of the image:
 
 ```sh
-$ docker run --rm quay.io/kubebird/fbvault:0.5.2 version
-fbvault 0.5.2
+$ docker run --rm quay.io/kubebird/fbvault:0.6.0 version
+fbvault 0.6.0
 ```
 
 To run a command, mount the folders that it uses, and make sure that the container can reach Firebird:
@@ -77,7 +77,7 @@ $ docker run --rm \
     -v /srv/firebird/spool:/srv/firebird/spool \
     -v /srv/backup:/srv/backup \
     -e FBVAULT_STANZA=fb01 -e FBVAULT_SQL_PASSWORD \
-    quay.io/kubebird/fbvault:0.5.2 backup --db Sales
+    quay.io/kubebird/fbvault:0.6.0 backup --db Sales
 ```
 
 On a host with SELinux, such as Fedora, add the option `z` to each mount (`:ro,z` and `:z`), otherwise the container may not use the folder.
