@@ -8,52 +8,66 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
 	"fbvault/internal/config"
 	"fbvault/internal/firebird"
+	"fbvault/internal/lock"
 )
 
-// spool is the folder that the Firebird server and FBVault share.
+// spool is the folder that the Firebird server and FBVault share. The name of
+// each file has the token of its process, which keeps a lock with that token
+// while it has files there: so the others know which files are in use, whatever
+// the repository of their commands.
 type spool struct {
 	server string // its path on the server
 	local  string // its path here
 	prefix string // of the files of the stanza: other stanzas may use the folder
-	inUse  *names // the files that this process is using
+	inUse  *inUse
 }
 
-// names is a set of names of files. It is safe for concurrent use.
-type names struct {
-	mu  sync.Mutex // protects set
-	set map[string]bool
+// inUse are the files that this process is using. It is safe for concurrent use.
+type inUse struct {
+	mu    sync.Mutex // protects the fields below
+	names map[string]bool
+	token string     // of the files, while there are some
+	held  *lock.Lock // nil if the file system has no locks
 }
 
-func (n *names) add(name string) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.set[name] = true
+func (u *inUse) has(name string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.names[name]
 }
 
-func (n *names) remove(name string) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	delete(n.set, name)
-}
-
-func (n *names) has(name string) bool {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.set[name]
+func (u *inUse) isToken(token string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return token != "" && u.token == token
 }
 
 func newSpool(cfg *config.Config) spool {
 	return spool{
 		server: cfg.SpoolPath, local: cfg.SpoolLocalPath, prefix: "fbvault-" + cfg.Stanza + "-",
-		inUse: &names{set: make(map[string]bool)},
+		inUse: &inUse{names: make(map[string]bool)},
 	}
+}
+
+const (
+	lockExtension = ".lock"
+	// tokenEnd is between the token of a process and the rest of a name.
+	tokenEnd = "_"
+)
+
+// lockPath returns the path of the lock with a token. It starts with a '.', so
+// the versions of FBVault without these locks don't delete it.
+func (s spool) lockPath(token string) string {
+	return s.localPath("." + s.prefix + token + lockExtension)
 }
 
 // serverPath returns the path of a file on the server, which may run on
@@ -72,16 +86,58 @@ func (s spool) localPath(name string) string {
 
 // newName returns the name of a new file, with an extension. The file is in use
 // from now, before it exists, until remove.
-func (s spool) newName(extension string) string {
-	name := s.prefix + rand.Text() + extension
-	s.inUse.add(name)
-	return name
+func (s spool) newName(extension string) (string, error) {
+	u := s.inUse
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.token == "" {
+		token, held, err := s.lock()
+		if err != nil {
+			return "", fmt.Errorf("write to the spool folder (spool-local-path): %w", err)
+		}
+		u.token, u.held = token, held
+	}
+	name := s.prefix + u.token + tokenEnd + rand.Text() + extension
+	u.names[name] = true
+	return name, nil
+}
+
+// lock takes a lock with a new token. It is nil if the file system has no locks:
+// then the commands with other repositories can't know which files are in use.
+func (s spool) lock() (token string, held *lock.Lock, err error) {
+	// One that cleans the folder can take a lock just before its owner does.
+	for range 5 {
+		token = rand.Text()
+		held, err = lock.Create(s.lockPath(token))
+		if errors.Is(err, errors.ErrUnsupported) {
+			return token, nil, nil
+		}
+		if !errors.Is(err, lock.ErrLocked) {
+			break
+		}
+	}
+	return token, held, err
 }
 
 // remove deletes a file, if it exists. After an error the file is not in use
 // any more, so that clean deletes it.
 func (s spool) remove(name string) error {
-	defer s.inUse.remove(name)
+	err := s.delete(name)
+	u := s.inUse
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	delete(u.names, name)
+	if len(u.names) > 0 || u.token == "" {
+		return err
+	}
+	if u.held != nil {
+		err = errors.Join(err, u.held.Remove())
+	}
+	u.token, u.held = "", nil
+	return err
+}
+
+func (s spool) delete(name string) error {
 	if err := os.Remove(s.localPath(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("delete from the spool folder (spool-local-path): %w", err)
 	}
@@ -107,8 +163,16 @@ func (s spool) readError(what string, err error) error {
 // database and no privilege on the server.
 func (s spool) check(ctx context.Context, server Server) (err error) {
 	token := rand.Text()
-	backup, database := s.newName(".nbk"), s.newName(".fdb")
-	defer func() { err = errors.Join(err, s.remove(backup), s.remove(database)) }()
+	backup, err := s.newName(".nbk")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, s.remove(backup)) }()
+	database, err := s.newName(".fdb")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, s.remove(database)) }()
 
 	//nolint:gosec // the server, another user, may read it as a member of the group
 	if err := os.WriteFile(s.localPath(backup), firebird.SmallestBackup(token), 0o660); err != nil {
@@ -129,22 +193,77 @@ func (s spool) check(ctx context.Context, server Server) (err error) {
 }
 
 // clean deletes the files that a command of the stanza left in the spool folder
-// because it was killed, but not those that this process is using: an agent can
-// work for commands with different repositories, each with its own lock of the
-// stanza. The caller must have the lock of the stanza.
+// because it was killed, but not those that a process is using: a command with
+// another repository can run at the same time, as it has another lock of the
+// stanza.
 func (s spool) clean(logger *slog.Logger) error {
 	entries, err := os.ReadDir(s.local)
 	if err != nil {
 		return fmt.Errorf("read the spool folder (spool-local-path): %w", err)
 	}
+	files := make(map[string][]string) // by token
 	for _, entry := range entries {
-		token, ok := strings.CutPrefix(entry.Name(), s.prefix)
-		// The name of another stanza may start with that of this one.
-		if !ok || strings.Contains(token, "-") || s.inUse.has(entry.Name()) {
+		if token, ok := s.tokenOfLock(entry.Name()); ok {
+			if _, found := files[token]; !found {
+				files[token] = nil // a lock can be left without files
+			}
+		} else if token, ok := s.tokenOfFile(entry.Name()); ok {
+			files[token] = append(files[token], entry.Name())
+		}
+	}
+	for _, token := range slices.Sorted(maps.Keys(files)) {
+		if err := s.cleanOf(logger, token, files[token]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// tokenOfFile returns the token in the name of a file of the stanza. It is empty
+// in those of the versions of FBVault without locks.
+func (s spool) tokenOfFile(name string) (token string, ok bool) {
+	rest, ok := strings.CutPrefix(name, s.prefix)
+	// The name of another stanza may start with that of this one.
+	if !ok || strings.Contains(rest, "-") {
+		return "", false
+	}
+	if token, _, found := strings.Cut(rest, tokenEnd); found {
+		return token, true
+	}
+	return "", true
+}
+
+func (s spool) tokenOfLock(name string) (token string, ok bool) {
+	rest, ok := strings.CutPrefix(name, "."+s.prefix)
+	token, isLock := strings.CutSuffix(rest, lockExtension)
+	return token, ok && isLock && token != "" && !strings.Contains(token, "-")
+}
+
+// cleanOf deletes the files with a token, unless its process is using them.
+func (s spool) cleanOf(logger *slog.Logger, token string, names []string) (err error) {
+	// Of this process, those that it could not delete are not in use.
+	if token != "" && !s.inUse.isToken(token) {
+		held, lockErr := lock.TakeOver(s.lockPath(token))
+		switch {
+		case errors.Is(lockErr, lock.ErrLocked):
+			return nil
+		case errors.Is(lockErr, fs.ErrNotExist):
+		case lockErr != nil:
+			logger.Warn("can't tell whether a command still uses its files in the spool folder: not deleting them", "files", names, "error", lockErr)
+			return nil
+		default:
+			defer func() { err = errors.Join(err, held.Remove()) }()
+		}
+	}
+	for _, name := range names {
+		if s.inUse.has(name) {
 			continue
 		}
-		logger.Warn("deleting a file left in the spool folder", "file", entry.Name())
-		if err := s.remove(entry.Name()); err != nil {
+		if _, err := os.Lstat(s.localPath(name)); errors.Is(err, fs.ErrNotExist) {
+			continue // its process has deleted it meanwhile
+		}
+		logger.Warn("deleting a file left in the spool folder", "file", name)
+		if err := s.delete(name); err != nil {
 			return err
 		}
 	}

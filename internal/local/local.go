@@ -64,8 +64,8 @@ func (f *Firebird) Check(ctx context.Context) error {
 }
 
 // Clean deletes the files that a command of the stanza left in the spool folder
-// because it was killed, but not those that this process is using. The caller
-// must have the lock of the stanza.
+// because it was killed, but not those that a process is using, this one or
+// another.
 func (f *Firebird) Clean(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("clean the spool folder: %w", err)
@@ -91,7 +91,10 @@ func (f *Firebird) Export(ctx context.Context, database string) (firebird.File, 
 
 // make opens a new file of the spool folder, which do has the server write.
 func (f *Firebird) make(extension string, do func(serverPath string) error) (firebird.File, error) {
-	name := f.spool.newName(extension)
+	name, err := f.spool.newName(extension)
+	if err != nil {
+		return nil, err
+	}
 	if err := do(f.spool.serverPath(name)); err != nil {
 		return nil, errors.Join(err, f.spool.remove(name))
 	}
@@ -113,7 +116,10 @@ func (f *Firebird) Receive(ctx context.Context, logical bool, write func(io.Writ
 	if logical {
 		extension = gbakExtension
 	}
-	name := f.spool.newName(extension)
+	name, err := f.spool.newName(extension)
+	if err != nil {
+		return "", err
+	}
 	//nolint:gosec // the server, another user, may read it as a member of the group
 	received, err := os.OpenFile(f.spool.localPath(name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o660)
 	if err != nil {

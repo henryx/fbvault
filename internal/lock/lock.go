@@ -57,6 +57,76 @@ func Acquire(path string) (*Lock, error) {
 	return &Lock{file: file}, nil
 }
 
+// Create makes the file at path and locks it, until Remove. If another process
+// has locked or removed it meanwhile, as one that calls TakeOver, it returns
+// ErrLocked: use another path. If the file system has no locks, the error is
+// errors.ErrUnsupported, and there is no file.
+func Create(path string) (*Lock, error) {
+	//nolint:gosec // the path is a setting, and the members of the group may check the lock
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o660)
+	if err != nil {
+		return nil, fmt.Errorf("make the lock file: %w", err)
+	}
+	err = flock(file, syscall.LOCK_EX)
+	switch {
+	case errors.Is(err, syscall.EWOULDBLOCK):
+		return nil, errors.Join(ErrLocked, file.Close())
+	case errors.Is(err, syscall.ENOLCK), errors.Is(err, errors.ErrUnsupported):
+		return nil, errors.Join(errors.ErrUnsupported, os.Remove(path), file.Close())
+	case err != nil:
+		return nil, errors.Join(fmt.Errorf("lock %s: %w", path, err), os.Remove(path), file.Close())
+	}
+	return checkPath(file, path)
+}
+
+// TakeOver locks a file that Create made, if the process that had its lock has
+// ended without Remove. Otherwise it returns ErrLocked, or fs.ErrNotExist if
+// there is no file.
+func TakeOver(path string) (*Lock, error) {
+	file, err := os.OpenFile(path, os.O_RDWR, 0) //nolint:gosec // the path is a setting
+	if err != nil {
+		return nil, fmt.Errorf("open the lock file: %w", err)
+	}
+	if err := flock(file, syscall.LOCK_EX); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			err = ErrLocked
+		} else {
+			err = fmt.Errorf("lock %s: %w", path, err)
+		}
+		return nil, errors.Join(err, file.Close())
+	}
+	return checkPath(file, path)
+}
+
+// checkPath returns the lock of a file, or ErrLocked if the file is not at path
+// any more: another process had its lock first, and removed it.
+func checkPath(file *os.File, path string) (*Lock, error) {
+	mine, err := file.Stat()
+	if err == nil {
+		var now os.FileInfo
+		now, err = os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(mine, now) {
+			return nil, errors.Join(ErrLocked, file.Close())
+		}
+	}
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("check the lock file: %w", err), file.Close())
+	}
+	return &Lock{file: file}, nil
+}
+
+// Remove deletes the file of a lock of Create or TakeOver, and releases it.
+func (l *Lock) Remove() error {
+	err := os.Remove(l.file.Name())
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err := errors.Join(err, l.file.Close()); err != nil {
+		return fmt.Errorf("remove the lock: %w", err)
+	}
+	return nil
+}
+
 // SetOwner records who has the lock, for OwnerOf, also on other hosts that share
 // the file.
 func (l *Lock) SetOwner(owner Owner) error {

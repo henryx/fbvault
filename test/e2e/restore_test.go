@@ -4,10 +4,13 @@ package e2e
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -207,5 +210,60 @@ func TestBackupAfterRestore(t *testing.T) {
 		replace(ids[5])
 		succeed("backup")
 		check(5)
+	})
+}
+
+// Without an agent, each command has only the lock of its own repository.
+func TestTwoRepositories(t *testing.T) {
+	eachFirebird(t, func(t *testing.T, fb *services.Firebird) {
+		const stanza, database, small = "tworepos01", "TwoReposLarge", "TwoReposSmall"
+		createSharedDatabase(t, fb, database)
+		addRow(t, fb, database)
+		fill(t, fb, database)
+		createSharedDatabase(t, fb, small)
+		first, second := settings(fb, stanza, t.TempDir()), settings(fb, stanza, t.TempDir())
+		for _, env := range [][]string{first, second} {
+			require.Equal(t, 0, fbvaultEnv(t, env, "stanza-create").code)
+		}
+		r := fbvaultEnv(t, first, "backup", "--db", database)
+		require.Equal(t, 0, r.code, r.stderr)
+
+		inSpool := func() []string {
+			files, err := filepath.Glob(filepath.Join(fb.SpoolLocalPath, "fbvault-"+stanza+"-*"))
+			require.NoError(t, err)
+			return files
+		}
+		// It stops while its file is in the spool folder.
+		startRestore := func(target string) (*exec.Cmd, *log) {
+			cmd := command(t, first, "restore", "--db", database, "--target", target)
+			stderr := &log{}
+			cmd.Stderr = stderr
+			require.NoError(t, cmd.Start())
+			t.Cleanup(func() { _ = cmd.Process.Kill() })
+			require.Eventually(t, func() bool { return len(inSpool()) > 0 }, 30*time.Second, time.Millisecond, stderr)
+			require.NoError(t, cmd.Process.Signal(syscall.SIGSTOP))
+			return cmd, stderr
+		}
+
+		target := fb.DataPath + "/two-repositories.fdb"
+		cmd, stderr := startRestore(target)
+		files := inSpool()
+		require.Len(t, files, 1, stderr)
+		r = fbvaultEnv(t, second, "backup", "--db", small)
+		require.Equal(t, 0, r.code, r.stderr)
+		assert.Equal(t, files, inSpool(), "the file of the restore")
+		require.NoError(t, cmd.Process.Signal(syscall.SIGCONT))
+		_ = cmd.Wait()
+		require.Equal(t, 0, cmd.ProcessState.ExitCode(), stderr)
+		assertRows(t, fb, target, 1)
+		cleanSpool(t, fb, stanza)
+
+		cmd, _ = startRestore(fb.DataPath + "/two-repositories-killed.fdb")
+		require.NoError(t, cmd.Process.Kill())
+		_ = cmd.Wait()
+		r = fbvaultEnv(t, second, "backup", "--db", small)
+		require.Equal(t, 0, r.code, r.stderr)
+		assert.Contains(t, r.stderr, "deleting a file left in the spool folder")
+		cleanSpool(t, fb, stanza)
 	})
 }

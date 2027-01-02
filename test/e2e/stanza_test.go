@@ -34,9 +34,11 @@ func settings(fb *services.Firebird, stanza, repo string) []string {
 // tests share: each uses stanzas of its own.
 func cleanSpool(t *testing.T, fb *services.Firebird, stanza string) {
 	t.Helper()
-	left, err := filepath.Glob(filepath.Join(fb.SpoolLocalPath, "fbvault-"+stanza+"-*"))
-	require.NoError(t, err)
-	assert.Empty(t, left, "files left in the spool folder")
+	for _, pattern := range []string{"fbvault-" + stanza + "-*", ".fbvault-" + stanza + "-*"} {
+		left, err := filepath.Glob(filepath.Join(fb.SpoolLocalPath, pattern))
+		require.NoError(t, err)
+		assert.Empty(t, left, "files left in the spool folder")
+	}
 }
 
 func TestStanzaCreate(t *testing.T) {

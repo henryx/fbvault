@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -99,7 +100,7 @@ func TestCleanKeepsFilesInUse(t *testing.T) {
 	fb, server := newFirebird(t)
 	files := func() int {
 		t.Helper()
-		entries, err := os.ReadDir(server.local)
+		entries, err := filepath.Glob(filepath.Join(server.local, "fbvault-*"))
 		require.NoError(t, err)
 		return len(entries)
 	}
@@ -136,6 +137,55 @@ func TestCleanKeepsFilesInUse(t *testing.T) {
 	require.NoError(t, os.Chmod(server.local, 0o700)) //nolint:gosec // a folder
 	require.Error(t, err)
 	clean()
+	assertEmpty(t, server.local)
+}
+
+// Another process, whose command has another repository, and so another lock of
+// the stanza.
+func TestCleanOfAnotherProcess(t *testing.T) {
+	first, server := newFirebird(t)
+	second := New(slog.New(slog.DiscardHandler), first.cfg, server)
+	receive := func(fb *Firebird) string {
+		t.Helper()
+		name, err := fb.Receive(t.Context(), false, func(w io.Writer) error {
+			_, err := w.Write(firebird.SmallestBackup(token))
+			return err
+		})
+		require.NoError(t, err)
+		return name
+	}
+	name, other := receive(first), receive(second)
+	require.NoError(t, second.Clean(t.Context()))
+	_, err := first.Header(t.Context(), name)
+	require.NoError(t, err)
+	require.NoError(t, second.Discard(t.Context(), other))
+	require.NoError(t, second.Clean(t.Context()))
+	_, err = first.Header(t.Context(), name)
+	require.NoError(t, err)
+
+	// A stanza whose name starts with that of this one.
+	longer := filepath.Join(server.local, ".fbvault-fb01-b-TOKEN.lock")
+	require.NoError(t, os.WriteFile(longer, nil, 0o600))
+	// The system releases the lock of a process that is killed.
+	require.NoError(t, first.spool.inUse.held.Release())
+	require.NoError(t, second.Clean(t.Context()))
+	assert.FileExists(t, longer)
+	require.NoError(t, os.Remove(longer))
+	assertEmpty(t, server.local)
+}
+
+func TestCleanCannotDelete(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can delete it")
+	}
+	fb, server := newFirebird(t)
+	left := filepath.Join(server.local, ".fbvault-fb01-TOKEN.lock")
+	require.NoError(t, os.WriteFile(left, nil, 0o600))
+	require.NoError(t, os.Chmod(server.local, 0o500)) //nolint:gosec // a folder
+	err := fb.Clean(t.Context())
+	require.NoError(t, os.Chmod(server.local, 0o700)) //nolint:gosec // a folder
+	require.ErrorIs(t, err, fs.ErrPermission)
+	require.NoError(t, fb.Clean(t.Context()))
 	assertEmpty(t, server.local)
 }
 
