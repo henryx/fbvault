@@ -53,7 +53,7 @@ func printBackups(stdout io.Writer, output string, backups []repo.Backup) error 
 	header := []string{"DATABASE", "ID", "MODE", "TYPE", "START", "DURATION", "SIZE", "STORED"}
 	return printItems(stdout, output, backups, header, func(b repo.Backup) []string {
 		return []string{b.Database, b.ID, b.Mode, b.Type, b.Start.Format(time.RFC3339), b.Stop.Sub(b.Start).String(),
-			formatSize(b.Size), formatSize(b.StoredSize)}
+			repo.FormatSize(b.Size), repo.FormatSize(b.StoredSize)}
 	})
 }
 
@@ -92,22 +92,4 @@ func printJobs(stdout io.Writer, output string, jobs []repo.Job, now time.Time) 
 		message := strings.ReplaceAll(j.Message, "\n", "; ")
 		return []string{j.Started.Format(time.RFC3339), j.Command, j.Database, j.State, duration, message}
 	})
-}
-
-// formatSize formats a number of bytes with a binary unit, and a decimal if it
-// is less than 10.
-func formatSize(bytes int64) string {
-	if bytes < 1024 {
-		return strconv.FormatInt(bytes, 10) + " B"
-	}
-	size, unit := float64(bytes), -1
-	const units = "KMGTPE"
-	for ; size >= 1023.5 && unit < len(units)-1; unit++ {
-		size /= 1024
-	}
-	decimals := 0
-	if size < 9.95 {
-		decimals = 1
-	}
-	return fmt.Sprintf("%.*f %ciB", decimals, size, units[unit])
 }
