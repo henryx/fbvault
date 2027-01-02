@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           fbvault
-Version:        0.5.3
+Version:        0.5.2
 Release:        1%{?dist}
 Summary:        Back up and restore Firebird databases
 
@@ -76,10 +76,6 @@ go test ./...
 %{_sysusersdir}/fbvault.conf
 
 %changelog
-* Sat Jan 02 2027 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.5.3-1
-- Keep the repository on an SFTP server
-- Don't warn about cancel at the end of a successful command
-
 * Sat Jan 02 2027 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.5.2-1
 - Don't fail after the work if stanza-unlock asked the command to stop
 
