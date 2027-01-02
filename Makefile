@@ -166,7 +166,7 @@ package-sources: ## Make the source archives of the RPM and deb packages (dist/p
 	$(PKG_ENV) packaging/build.sh sources
 
 .PHONY: rpm
-rpm: ## Build the RPM package of a commit in a Fedora container (dist/packages/rpm)
+rpm: ## Build the RPM packages of a commit in RHEL 10 (UBI) and Fedora containers (dist/packages/rpm)
 	$(PKG_ENV) packaging/build.sh rpm
 
 .PHONY: deb
@@ -179,7 +179,7 @@ PKG_TEST := TEST_PACKAGE_VERSION='$(patsubst v%,%,$(shell git describe --tags --
 	TEST_CONTAINER_TOOL='$(CONTAINER_TOOL)' $(E2E_TEST)
 
 .PHONY: test-rpm
-test-rpm: rpm ## Build the RPM package and test its installation
+test-rpm: rpm ## Build the RPM packages and test their installation
 	TEST_RPM_DIR='$(abspath $(DIST_DIR)/packages/rpm)' $(PKG_TEST) -run '^TestPackage' .
 
 .PHONY: test-deb

@@ -65,7 +65,8 @@ image() {
 github() {
 	(cd "$DIST_DIR" && sha256sum --check --quiet SHA256SUMS)
 	set -- "$DIST_DIR/fbvault_${VERSION}_linux_amd64.tar.gz" "$DIST_DIR/SHA256SUMS" \
-		"$DIST_DIR/fbvault-$VERSION"-*.x86_64.rpm "$DIST_DIR/fbvault_$VERSION"-*_amd64.deb
+		"$DIST_DIR/fbvault-$VERSION"-*.el10.x86_64.rpm "$DIST_DIR/fbvault-$VERSION"-*.fc*.x86_64.rpm \
+		"$DIST_DIR/fbvault_$VERSION"-*_amd64.deb
 	for file in "$@"; do
 		[ -f "$file" ] || die "no $file"
 	done

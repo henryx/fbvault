@@ -1,9 +1,9 @@
 #!/bin/sh
-# Builds the RPM and deb packages of a commit, each in a container of its
-# distribution. The Makefile calls it:
+# Builds the RPM packages, for RHEL and for Fedora, and the deb package of a
+# commit, each in a container of its distribution. The Makefile calls it:
 #
 #   packaging/build.sh sources             make the source archives
-#   packaging/build.sh rpm|deb             build a package (and the sources)
+#   packaging/build.sh rpm|deb             build the packages (and the sources)
 #   packaging/build.sh versions DESCRIBE   print the RPM and deb versions for an
 #                                          output of `git describe --long`
 #
@@ -19,7 +19,8 @@ PKG_REF=${PKG_REF:-HEAD}
 PKG_DIR=${PKG_DIR:-dist/packages}
 CONTAINER_TOOL=${CONTAINER_TOOL:-docker}
 
-RPM_IMAGE=docker.io/library/fedora:45
+RHEL_IMAGE=registry.access.redhat.com/ubi10/ubi:latest
+FEDORA_IMAGE=docker.io/library/fedora:45
 DEB_IMAGE=docker.io/library/debian:13
 
 die() {
@@ -105,12 +106,18 @@ in_container() {
 
 build_rpm() {
 	rm -rf "$PKG_DIR/rpm"
-	"$CONTAINER_TOOL" build -t fbvault-build-rpm - <<-END
-		FROM $RPM_IMAGE
+	build_rpm_in rhel "$RHEL_IMAGE"
+	build_rpm_in fedora "$FEDORA_IMAGE"
+}
+
+# build_rpm_in NAME IMAGE: builds the RPM package of a distribution.
+build_rpm_in() {
+	"$CONTAINER_TOOL" build -t "fbvault-build-rpm-$1" - <<-END
+		FROM $2
 		RUN dnf -y install golang go-rpm-macros systemd-rpm-macros rpm-build && dnf clean all
 	END
 	# shellcheck disable=SC2016 # the variables are those of the container
-	in_container fbvault-build-rpm rpm '
+	in_container "fbvault-build-rpm-$1" rpm '
 		mkdir -p /tmp/rpmbuild/SPECS /tmp/rpmbuild/SOURCES
 		cp /sources/* /tmp/rpmbuild/SOURCES
 		tar -xzOf "/sources/fbvault-$VERSION.tar.gz" "fbvault-$VERSION/packaging/rpm/fbvault.spec" |
