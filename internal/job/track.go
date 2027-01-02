@@ -73,9 +73,14 @@ func track(ctx context.Context, logger *slog.Logger, cfg *config.Config, reposit
 	return errors.Join(err, finishErr)
 }
 
+// cancelRequester tells whether someone asked to cancel a job.
+type cancelRequester interface {
+	CancelRequested(ctx context.Context) (bool, error)
+}
+
 // watchCancel calls cancel when someone asks to cancel a job. It returns then,
 // or when ctx is done.
-func watchCancel(ctx context.Context, cancel context.CancelFunc, logger *slog.Logger, running *repo.RunningJob) {
+func watchCancel(ctx context.Context, cancel context.CancelFunc, logger *slog.Logger, running cancelRequester) {
 	ticker := time.NewTicker(cancelPoll)
 	defer ticker.Stop()
 	for {
@@ -85,6 +90,9 @@ func watchCancel(ctx context.Context, cancel context.CancelFunc, logger *slog.Lo
 		case <-ticker.C:
 		}
 		requested, err := running.CancelRequested(ctx)
+		if err != nil && ctx.Err() != nil {
+			return // the end of the job interrupted the request
+		}
 		if err != nil {
 			// The job is more important: go on, and try again.
 			logger.Warn("can't tell whether to cancel the job", "error", err)
