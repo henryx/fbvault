@@ -1,3 +1,9 @@
+fbvault (0.5.2-1) unstable; urgency=medium
+
+  * Don't fail after the work if stanza-unlock asked the command to stop.
+
+ -- Enrico Bianchi <enrico.bianchi@gmail.com>  Sat, 02 Jan 2027 01:15:27 +0100
+
 fbvault (0.5.1-1) unstable; urgency=medium
 
   * Don't start with a lock on S3 that expired while the server answered.

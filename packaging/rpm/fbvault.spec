@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           fbvault
-Version:        0.5.1
+Version:        0.5.2
 Release:        1%{?dist}
 Summary:        Back up and restore Firebird databases
 
@@ -75,6 +75,9 @@ go test ./...
 %{_sysusersdir}/fbvault.conf
 
 %changelog
+* Sat Jan 02 2027 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.5.2-1
+- Don't fail after the work if stanza-unlock asked the command to stop
+
 * Sat Jan 02 2027 Enrico Bianchi <enrico.bianchi@gmail.com> - 0.5.1-1
 - Don't start with a lock on S3 that expired while the server answered
 
