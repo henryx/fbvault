@@ -1,11 +1,14 @@
 package job
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
 	"os"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -63,6 +66,50 @@ func testCancel(t *testing.T) {
 	assert.Equal(t, repo.Cancelled, j.State)
 	assert.Equal(t, "the server is making the backup", j.Message)
 	assert.Empty(t, stored(t, cfg))
+}
+
+// requesterFunc is a cancelRequester.
+type requesterFunc func(ctx context.Context) (bool, error)
+
+func (f requesterFunc) CancelRequested(ctx context.Context) (bool, error) { return f(ctx) }
+
+func TestWatchCancelErrors(t *testing.T) {
+	tests := map[string]struct {
+		request requesterFunc
+		warns   bool
+	}{
+		"the job ends during a request": {func(ctx context.Context) (bool, error) {
+			<-ctx.Done()
+			return false, ctx.Err()
+		}, false},
+		"the server fails": {func(context.Context) (bool, error) {
+			return false, errors.New("server down")
+		}, true},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				var logged bytes.Buffer
+				ended := make(chan struct{})
+				// It ends when ctx does.
+				go func() {
+					defer close(ended)
+					watchCancel(ctx, cancel, slog.New(slog.NewTextHandler(&logged, nil)), test.request)
+				}()
+				time.Sleep(cancelPoll + cancelPoll/2)
+				require.NoError(t, ctx.Err(), "the job goes on")
+				cancel()
+				<-ended
+				if test.warns {
+					assert.Contains(t, logged.String(), "server down")
+				} else {
+					assert.Empty(t, logged.String())
+				}
+			})
+		})
+	}
 }
 
 func TestStatus(t *testing.T) {

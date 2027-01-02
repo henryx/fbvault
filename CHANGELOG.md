@@ -7,6 +7,11 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- With a repository on S3, a command that succeeds no longer logs at times the warning `can't tell whether to cancel the job` at its
+  end.
+
 ## [0.5.2] - 2027-01-02
 
 ### Fixed
