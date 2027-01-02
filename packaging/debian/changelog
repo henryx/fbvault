@@ -1,3 +1,10 @@
+fbvault (0.5.3-1) unstable; urgency=medium
+
+  * Keep the repository on an SFTP server.
+  * Don't warn about cancel at the end of a successful command.
+
+ -- Enrico Bianchi <enrico.bianchi@gmail.com>  Sat, 02 Jan 2027 15:56:33 +0100
+
 fbvault (0.5.2-1) unstable; urgency=medium
 
   * Don't fail after the work if stanza-unlock asked the command to stop.

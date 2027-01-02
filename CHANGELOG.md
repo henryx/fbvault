@@ -7,6 +7,8 @@ and the versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.3] - 2027-01-02
+
 ### Added
 
 - The repository can be on an SFTP server, such as OpenSSH, with `repo-type = "sftp"` and the settings `repo-sftp-*`. All the commands
